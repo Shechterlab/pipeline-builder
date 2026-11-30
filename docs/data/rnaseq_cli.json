@@ -389,6 +389,349 @@
         }
       ]
     },
+    "region-counts": {
+      "help": "Intronic (default), exonic or gene-body count matrix of every sample from the nf-core BAMs, for `expression --count-matrix` (nascent / chromatin RNA); or splice-site / readthrough counts for `region-ratio`",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--config"
+          ],
+          "dest": "config",
+          "choices": null,
+          "default": null,
+          "help": "Project config YAML (default: inputs/project_config.yaml)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--nfcore-results"
+          ],
+          "dest": "nfcore_results",
+          "choices": null,
+          "default": null,
+          "help": "nf-core/rnaseq --outdir (default: input.nfcore_results)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--bam-manifest"
+          ],
+          "dest": "bam_manifest",
+          "choices": null,
+          "default": null,
+          "help": "CSV (sample,bam_path,layout,strandedness) of BAMs, instead of the nf-core run's",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--samplesheet"
+          ],
+          "dest": "samplesheet",
+          "choices": null,
+          "default": null,
+          "help": "nf-core samplesheet whose layout/strandedness override Salmon's (default: inputs/samplesheet.csv)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--region"
+          ],
+          "dest": "region",
+          "choices": [
+            "intron",
+            "exon",
+            "genebody",
+            "splice-sites",
+            "downstream"
+          ],
+          "default": "intron",
+          "help": "which part of each gene to count (default: intron); splice-sites (spliced and unspliced reads per intron) and downstream (readthrough windows past each gene's 3' end and its upstream intronic reference) are read by `region-ratio`",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--windows"
+          ],
+          "dest": "windows",
+          "choices": null,
+          "default": "",
+          "help": "downstream: readthrough windows in bp past the 3' end, from-to, comma-separated (default: analysis.region_ratio_windows, else 0-5000,5000-20000)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--upstream-bp"
+          ],
+          "dest": "upstream_bp",
+          "choices": null,
+          "default": 0,
+          "help": "downstream: the gene's last N bp whose intronic part is the reference (default: analysis.region_ratio_upstream_bp, else 10000)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--gtf"
+          ],
+          "dest": "gtf",
+          "choices": null,
+          "default": null,
+          "help": "GTF to build the regions from (default: references.gtf / the reference preset's)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--spikein-pattern"
+          ],
+          "dest": "spikein_pattern",
+          "choices": null,
+          "default": "",
+          "help": "regex for spike-in genes (chromosome, gene_id or gene_name), counted over their gene body (default: spikein.control_pattern when spikein.enabled)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--out-dir"
+          ],
+          "dest": "out_dir",
+          "choices": null,
+          "default": null,
+          "help": "output folder (default: <project>/counts/<region>)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--local"
+          ],
+          "dest": "local",
+          "choices": null,
+          "default": false,
+          "help": "count here instead of submitting a Slurm job",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--dry-run"
+          ],
+          "dest": "dry_run",
+          "choices": null,
+          "default": false,
+          "help": "write the job script without submitting",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "region-ratio": {
+      "help": "Per contrast: splicing efficiency per intron or readthrough per gene (a ratio of two count types from `region-counts --region splice-sites|downstream`), tested with the contrast's design (Wald or LRT)",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--config"
+          ],
+          "dest": "config",
+          "choices": null,
+          "default": null,
+          "help": "Project config YAML (default: inputs/project_config.yaml)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--kind"
+          ],
+          "dest": "kind",
+          "choices": [
+            "readthrough",
+            "splicing"
+          ],
+          "default": null,
+          "help": "splicing (reads `region-counts --region splice-sites`) or readthrough (`--region downstream`)",
+          "required": true,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--counts"
+          ],
+          "dest": "counts",
+          "choices": null,
+          "default": "",
+          "help": "the region-counts table (default: counts/<region>/<region>_counts.tsv)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--contrasts"
+          ],
+          "dest": "contrasts",
+          "choices": null,
+          "default": null,
+          "help": "Contrasts file (default: inputs/contrasts.yaml, else inputs/contrasts.csv)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--contrast"
+          ],
+          "dest": "contrast",
+          "choices": null,
+          "default": [],
+          "help": "only this contrast id (repeatable; default: every contrast)",
+          "required": false,
+          "nargs": null,
+          "action": "append"
+        },
+        {
+          "flags": [
+            "--metadata"
+          ],
+          "dest": "metadata",
+          "choices": null,
+          "default": null,
+          "help": "Metadata CSV (default: inputs/metadata.csv)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--background"
+          ],
+          "dest": "background",
+          "choices": null,
+          "default": null,
+          "help": "column=level of the background samples, e.g. time=t0 (default: analysis.region_ratio_background; none)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--match"
+          ],
+          "dest": "match",
+          "choices": null,
+          "default": null,
+          "help": "comma-separated metadata columns a sample shares with its background sample, e.g. drug,drb,rep (default: analysis.region_ratio_background_match)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--min-reads"
+          ],
+          "dest": "min_reads",
+          "choices": null,
+          "default": null,
+          "help": "features need this many reads (both types) per sample on average (default: analysis.region_ratio_min_reads, else 10)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run-name"
+          ],
+          "dest": "run_name",
+          "choices": null,
+          "default": "",
+          "help": "output folder name under region_ratio/ (default: the kind)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--out-dir"
+          ],
+          "dest": "out_dir",
+          "choices": null,
+          "default": null,
+          "help": "output folder (default: <project>/region_ratio/<run-name>)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--local"
+          ],
+          "dest": "local",
+          "choices": null,
+          "default": false,
+          "help": "run here instead of submitting a Slurm job",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--dry-run"
+          ],
+          "dest": "dry_run",
+          "choices": null,
+          "default": false,
+          "help": "write the job script without submitting",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
     "check": {
       "help": "Validate config before submitting",
       "options": [
@@ -3146,7 +3489,19 @@
           "dest": "watch",
           "choices": null,
           "default": false,
-          "help": null,
+          "help": "Refresh every 10 s until nothing of the run is left in the queue. New errors (a failed job, a crashed module, a step error) are reported and the watch goes on",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--stop-on-error"
+          ],
+          "dest": "stop_on_error",
+          "choices": null,
+          "default": false,
+          "help": "with --watch: stop at the first new error instead of reporting it and going on",
           "required": false,
           "nargs": 0,
           "action": "store_true"

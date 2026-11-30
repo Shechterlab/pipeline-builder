@@ -118,7 +118,7 @@
           "dest": "accessions",
           "choices": null,
           "default": null,
-          "help": "accession list: one per line, or a CSV with an 'accession' column (other columns are kept for the metadata)",
+          "help": "accession list: one id per line, or a headed CSV with an accession (or run_accession, id) column; other columns are ignored",
           "required": true,
           "nargs": null,
           "action": "store"

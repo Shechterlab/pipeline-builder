@@ -41,7 +41,7 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
+          "help": "project folder (default: the current folder)",
           "required": false,
           "nargs": null,
           "action": "store"
@@ -53,8 +53,8 @@
           "dest": "config",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project config (default: <project-dir>/inputs/project_config.yaml)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -65,7 +65,43 @@
           "dest": "samplesheet",
           "choices": null,
           "default": null,
-          "help": null,
+          "help": "default: inputs/samplesheet.csv",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--metadata"
+          ],
+          "dest": "metadata",
+          "choices": null,
+          "default": null,
+          "help": "default: input.metadata or inputs/metadata.csv",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--contrasts"
+          ],
+          "dest": "contrasts",
+          "choices": null,
+          "default": null,
+          "help": "default: inputs/contrasts.csv",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--count-matrix"
+          ],
+          "dest": "count_matrix",
+          "choices": null,
+          "default": null,
+          "help": "gene-body count matrix analyze will read",
           "required": false,
           "nargs": null,
           "action": "store"
@@ -82,8 +118,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -94,7 +130,7 @@
           "dest": "accessions",
           "choices": null,
           "default": null,
-          "help": null,
+          "help": "accession list: one id per line, or a headed CSV with an accession (or run_accession, id) column; other columns are ignored",
           "required": true,
           "nargs": null,
           "action": "store"
@@ -106,8 +142,8 @@
           "dest": "config",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project config (default: <project-dir>/inputs/project_config.yaml)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -147,8 +183,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -159,8 +195,8 @@
           "dest": "samplesheet",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "default: inputs/samplesheet.csv",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -171,8 +207,8 @@
           "dest": "config",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project config (default: <project-dir>/inputs/project_config.yaml)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -214,8 +250,8 @@
         }
       ]
     },
-    "analyze": {
-      "help": "Run transcription, pausing, and stability analyses",
+    "count": {
+      "help": "Count nascent reads in TSS, gene-body and proximal/distal windows from the map run's BAMs (results/count/<name>/)",
       "options": [
         {
           "flags": [
@@ -224,20 +260,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
-          "nargs": null,
-          "action": "store"
-        },
-        {
-          "flags": [
-            "--contrasts"
-          ],
-          "dest": "contrasts",
-          "choices": null,
-          "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -248,8 +272,8 @@
           "dest": "config",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project config (default: <project-dir>/inputs/project_config.yaml)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -260,7 +284,84 @@
           "dest": "manifest",
           "choices": null,
           "default": null,
+          "help": "map manifest.json (default: the newest map run's)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run-name"
+          ],
+          "dest": "run_name",
+          "choices": null,
+          "default": "",
           "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--dry-run"
+          ],
+          "dest": "dry_run",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "analyze": {
+      "help": "Run transcription, pausing, and stability analyses",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--contrasts"
+          ],
+          "dest": "contrasts",
+          "choices": null,
+          "default": null,
+          "help": "default: inputs/contrasts.csv",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--config"
+          ],
+          "dest": "config",
+          "choices": null,
+          "default": null,
+          "help": "project config (default: <project-dir>/inputs/project_config.yaml)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--manifest"
+          ],
+          "dest": "manifest",
+          "choices": null,
+          "default": null,
+          "help": "map manifest.json (default: the newest map run's)",
           "required": false,
           "nargs": null,
           "action": "store"
@@ -272,7 +373,7 @@
           "dest": "count_matrix",
           "choices": null,
           "default": null,
-          "help": null,
+          "help": "gene-body count matrix (featureCounts / NRSA style)",
           "required": false,
           "nargs": null,
           "action": "store"
@@ -284,7 +385,7 @@
           "dest": "metadata",
           "choices": null,
           "default": null,
-          "help": null,
+          "help": "default: input.metadata or inputs/metadata.csv",
           "required": false,
           "nargs": null,
           "action": "store"
@@ -325,8 +426,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -450,8 +551,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -462,8 +563,8 @@
           "dest": "config",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project config (default: <project-dir>/inputs/project_config.yaml)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -515,8 +616,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -527,8 +628,8 @@
           "dest": "config",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project config (default: <project-dir>/inputs/project_config.yaml)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -580,8 +681,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -592,8 +693,8 @@
           "dest": "config",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project config (default: <project-dir>/inputs/project_config.yaml)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -657,8 +758,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
@@ -682,6 +783,7 @@
           "choices": [
             "fetch",
             "map",
+            "count",
             "analyze",
             "all"
           ],
@@ -740,8 +842,8 @@
           "dest": "project_dir",
           "choices": null,
           "default": null,
-          "help": null,
-          "required": true,
+          "help": "project folder (default: the current folder)",
+          "required": false,
           "nargs": null,
           "action": "store"
         },
