@@ -281,6 +281,7 @@
   "slurm.tracks": "object",
   "slurm.tracks_loci": "object",
   "slurm.tracks_splicing": "object",
+  "spikein.chrom_prefix": "string",
   "spikein.columns": "array",
   "spikein.control_pattern": "string",
   "spikein.drop_control_features_from_testing": "boolean",
