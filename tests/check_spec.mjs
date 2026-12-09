@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -342,11 +343,17 @@ test('output groups commands under numbered "# step" lines, with comments as com
   assert.ok(t.endsWith('\n') && !t.includes('\n\n\n'));
 });
 
-test('.sh download: bash shebang, no set -euo pipefail, an explanatory comment instead', () => {
+test('.sh download: bash shebang, conda hook, set -e (no -u, no pipefail) with the reason in a comment', () => {
   const sh = B.toScript(spec, text({ input: 'fastq' }));
   assert.ok(sh.startsWith('#!/usr/bin/env bash\n'));
-  assert.ok(!/^set -/m.test(sh));
-  assert.match(sh, /^# .*set -euo pipefail.*on purpose.*Slurm/ms);
+  assert.match(sh, /^set -e$/m);
+  assert.ok(!/^set -\w*[uo]/m.test(sh), 'no -u (conda activate reads unset variables) and no pipefail (no line pipes)');
+  assert.match(sh, /^# .*`set -e` stops the script at the first command that fails\..*no -u/ms);
+  // conda is made available before the first `conda activate`
+  const hook = 'eval "$(conda shell.bash hook)" 2>/dev/null || source "$(conda info --base)/etc/profile.d/conda.sh"';
+  assert.ok(sh.indexOf(hook) > 0 && sh.indexOf(hook) < sh.indexOf('\nconda activate lab_pipelines'));
+  assert.ok(sh.indexOf(hook) < sh.indexOf('\nset -e\n'));
+  assert.equal(spawnSync('bash', ['-n'], { input: sh, encoding: 'utf8' }).status, 0);
   assert.ok(sh.includes('lab-rnaseq map --status --watch'));
 });
 
@@ -456,10 +463,10 @@ test('advanced section: user text is one quoted word, never code', () => {
   const word = (line, flag) => { const w = B.shellWords(line); return w[w.findIndex((x) => x.v === flag) + 1]; };
   const exp = lines.find((l) => l.startsWith('lab-rnaseq expression --dry-run'));
   assert.deepEqual(word(exp, '--run-name'), { v: evil, quoted: true });
-  assert.deepEqual(word(exp, '--group-order'), { v: evil, quoted: true });
+  assert.deepEqual(word(exp, '--group-order'), { v: 'x_touch_tmp_pwn_id', quoted: false }, 'group names are written as setup writes them');
   const iso = lines.find((l) => l.startsWith('lab-rnaseq isoforms'));
   assert.deepEqual(word(iso, '--run'), { v: evil, quoted: true });
-  assert.deepEqual(B.shellWords(iso).filter((w, i, a) => a[i - 1]?.v === '--contrast'), [{ v: evil, quoted: true }, { v: 'b c', quoted: true }]);
+  assert.deepEqual(B.shellWords(iso).filter((w, i, a) => a[i - 1]?.v === '--contrast'), [{ v: 'x_touch_tmp_pwn_id', quoted: false }, { v: 'b_c', quoted: false }], 'ids drafted by setup have only letters, digits and _');
   assert.deepEqual(B.shellWords(lines.find((l) => l.includes('genesets.gmt_files'))).pop(), { v: evil, quoted: true });
   assert.ok(!lines.some((l) => l.includes('padj_threshold') || l.includes('log2fc_threshold')), 'non-numbers are dropped');
 });
@@ -525,4 +532,61 @@ test('report title, analyst and long reports: set only when given, in both input
     for (const l of lines) assert.deepEqual(problems(l), [], l);
     assert.ok(!cmdLines(build({ input, report_full: true, dry_run: true })).some((l) => l.includes('--full')));
   }
+});
+
+// ---------------------------------------------------------------- group names, organism and comparison ids
+const DASH_ROWS = [['A_1', 'D6G-TSA'], ['A_2', 'D6G-TSA'], ['B_1', 'CTRL'], ['B_2', 'CTRL']].map(([sample, group]) => ({ ...B.blankRow(), sample, group, replicate: sample.slice(-1) }));
+const DASH = { input: 'nfcore', define_comps: true, isoforms: true, samples: DASH_ROWS, comparisons: [{ target: 'D6G-TSA', reference: 'CTRL', id: '' }] };
+
+test('group names are written as lab-rnaseq setup writes them (design.py safe_label): contrasts.csv, metadata.csv, --group-order, --contrast', () => {
+  assert.equal(B.safeLabel('D6G-TSA'), 'D6G_TSA');
+  assert.equal(B.groupName('a b (48h)'), 'a_b_48h');
+  const lines = cmdLines(build({ ...DASH, group_order: 'CTRL,D6G-TSA', contrast_only: 'D6G_TSA_vs_CTRL' }));
+  const csv = lines.find((l) => l.startsWith('cat > analysis/inputs/contrasts.csv')).split('\n');
+  assert.deepEqual(csv.slice(1, -1), ['id,variable,reference,target', 'D6G_TSA_vs_CTRL,condition,CTRL,D6G_TSA']);
+  assert.ok(lines.includes('lab-rnaseq expression --dry-run --group-order CTRL,D6G_TSA'));
+  assert.ok(lines.some((l) => l.startsWith('lab-rnaseq isoforms') && l.includes('--contrast D6G_TSA_vs_CTRL') && l.endsWith('--group-order CTRL,D6G_TSA')));
+  assert.ok(!lines.join('\n').includes('D6G-TSA'), 'the dash is written nowhere');
+  // matrix input writes metadata.csv too: its condition column matches the contrasts
+  const mat = cmdLines(build({ input: 'matrix', samples: DASH_ROWS, comparisons: DASH.comparisons })).find((l) => l.includes('metadata.csv <<')).split('\n');
+  assert.deepEqual(mat.slice(1, -1), ['sample,condition,replicate', 'A_1,D6G_TSA,1', 'A_2,D6G_TSA,2', 'B_1,CTRL,1', 'B_2,CTRL,2']);
+  // the page says so
+  const t = text(DASH), v = B.derive(spec, B.normalize(spec, { ...DASH, group_order: 'D6G-TSA' }));
+  assert.match(t, /# Group names are written with only letters, digits and _ \(as lab-rnaseq setup writes them\): D6G-TSA -> D6G_TSA/);
+  assert.deepEqual(v.group_order_notes, ['Group names are written with only letters, digits and _ (as lab-rnaseq setup writes them): D6G-TSA -> D6G_TSA.']);
+  assert.ok(v.meta_notes.some((n) => /D6G-TSA -> D6G_TSA/.test(n)));
+  // two groups that rewrite to the same name are reported
+  assert.match(B.clashNote(['A-B', 'A_B', 'C']), /A-B and A_B -> A_B/);
+  assert.equal(B.clashNote(['A', 'B']), '');
+});
+
+test('Genome sets the organism the setup line gets: a mouse genome with a human organism is flagged', () => {
+  const v = (o) => B.derive(spec, B.normalize(spec, { input: 'fastq', ...o }));
+  assert.deepEqual(v({ genome: 'hg38' }).organism_notes, []);
+  assert.deepEqual(v({ genome: 'mm39', organism: 'mouse' }).organism_notes, []);
+  assert.deepEqual(v({ genome: 'hg38_dm6', organism: 'human' }).organism_notes, []);
+  assert.match(v({ genome: 'mm39', organism: 'human' }).organism_notes[0], /Genome mm39 is a mouse genome but Organism is human/);
+  assert.match(v({ genome: 'mm10' }).organism_notes[0], /Organism to mouse/);
+  assert.equal(v({ genome: 'mm10' }).organism_expected, 'mouse');
+  assert.deepEqual(B.derive(spec, B.normalize(spec, { input: 'matrix', genome: 'mm10' })).organism_notes, [], 'no genome on a count matrix');
+  assert.match(text({ input: 'nfcore', genome: 'mm39', organism: 'human' }), /# Genome mm39 is a mouse genome but Organism is human/);
+  assert.ok(!/# Genome/.test(text({ input: 'nfcore', genome: 'mm39', organism: 'mouse' })));
+});
+
+test('"Only these comparisons": ids are checked against the comparisons defined here', () => {
+  assert.deepEqual(B.unknownIds(['a', 'b', 'a', 'c'], ['a', 'c']), ['b']);
+  const v = (o) => B.derive(spec, B.normalize(spec, { ...DASH, ...o }));
+  assert.deepEqual(v({ contrast_only: 'D6G_TSA_vs_CTRL' }).contrast_unknown, []);
+  assert.deepEqual(v({}).comp_ids, ['D6G_TSA_vs_CTRL']);
+  const bad = v({ contrast_only: 'D6G_TSA_vs_CTRL, typo_vs_CTRL' });
+  assert.deepEqual(bad.contrast_unknown, ['typo_vs_CTRL']);
+  assert.equal(bad.contrast_only_notes[0], 'Not a defined comparison id: typo_vs_CTRL. Defined here: D6G_TSA_vs_CTRL.');
+  assert.match(text({ ...DASH, contrast_only: 'typo_vs_CTRL' }), /# Not a defined comparison id: typo_vs_CTRL\. Defined here: D6G_TSA_vs_CTRL\./);
+  assert.ok(!/# Not a defined/.test(text({ ...DASH, contrast_only: 'D6G_TSA_vs_CTRL' })));
+  // a renamed id is the one to give
+  const renamed = { ...DASH, comparisons: [{ target: 'D6G-TSA', reference: 'CTRL', id: 'tsa' }] };
+  assert.deepEqual(B.derive(spec, B.normalize(spec, { ...renamed, contrast_only: 'tsa,D6G_TSA_vs_CTRL' })).contrast_unknown, ['D6G_TSA_vs_CTRL']);
+  // comparisons not defined here (setup drafts them): nothing to check against, nothing flagged
+  assert.deepEqual(B.derive(spec, B.normalize(spec, { input: 'nfcore', isoforms: true, contrast_only: 'whatever_vs_x' })).contrast_unknown, []);
+  assert.ok(spec.sections.flatMap((s) => s.fields).find((f) => f.id === 'contrast_only').suggest === 'comp_ids', 'the page offers the ids as buttons');
 });

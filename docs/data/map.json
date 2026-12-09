@@ -133,8 +133,10 @@
           { "notes": "acc_notes" },
           { "comment": "lab-rnaseq has no fetch command: run nf-core/fetchngs directly. Paste your accessions in the '3. Your reads' section and this step writes accessions.csv (one id per line, no header).", "when": ["!acc_has"] },
           { "heredoc": { "target": ["accessions.csv"], "body": "acc_lines" }, "when": ["acc_has"] },
-          { "comment": "Nextflow is in the lab_nextflow env (setup.sh builds it): conda activate lab_nextflow first, then conda activate lab_pipelines again. This runs on this node and can take hours: use tmux or screen." },
-          { "words": ["nextflow", "run", "nf-core/fetchngs", "-revision", "1.12.0", "-profile", { "value": "nf_profile" }, "--input", "accessions.csv", "--outdir", "\"$PWD/fetchngs\"", "--nf_core_pipeline", "rnaseq", "-resume"] }
+          { "comment": "Nextflow is in the lab_nextflow env (setup.sh builds it), switch to it for the download, then back to lab_pipelines. The download runs on this node and can take hours: use tmux or screen." },
+          { "words": ["conda", "activate", "lab_nextflow"] },
+          { "words": ["nextflow", "run", "nf-core/fetchngs", "-revision", "1.12.0", "-profile", { "value": "nf_profile" }, "--input", "accessions.csv", "--outdir", "\"$PWD/fetchngs\"", "--nf_core_pipeline", "rnaseq", "-resume"] },
+          { "words": ["conda", "activate", "lab_pipelines"] }
         ] },
         { "title": "use the fetched samplesheet", "when": ["input=public"], "lines": [
           { "comment": "Once fetchngs has finished. --nf_core_pipeline rnaseq makes it write a samplesheet nf-core/rnaseq accepts (strandedness auto)." },
@@ -180,11 +182,13 @@
           { "heredoc": { "target": [{ "value": "project", "suffix": "/inputs/accessions.csv" }], "body": "acc_lines" }, "when": ["acc_has"] },
           { "words": [{ "value": "assay", "prefix": "lab-" }, "fetch", { "flag": "--project-dir", "value": "project" }, { "flag": "--accessions", "value": "project", "suffix": "/inputs/accessions.csv" }, { "flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml" }, { "flag": "--run-name", "text": "fetch" }, "--dry-run"] },
           { "words": [{ "value": "assay", "prefix": "lab-" }, "fetch", { "flag": "--project-dir", "value": "project" }, { "flag": "--accessions", "value": "project", "suffix": "/inputs/accessions.csv" }, { "flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml" }, { "flag": "--run-name", "text": "fetch" }], "when": ["!dry_oth"] },
-          { "comment": "fetch submits a Slurm job. Repeat the status line until it has finished.", "when": ["!dry_oth"] },
+          { "comment": "STOP: fetch submits a Slurm job. Wait for the fetch job to finish before continuing (repeat the status line below until it shows finished): the next steps need its output.", "when": ["!dry_oth"] },
           { "words": [{ "value": "assay", "prefix": "lab-" }, "status", { "flag": "--project-dir", "value": "project" }, { "flag": "--stage", "text": "fetch" }], "when": ["!dry_oth"] },
+          { "comment": "Do not go on until that status shows the fetch job finished.", "when": ["!dry_oth"] },
           { "comment": "Dry run only: the job script is written, nothing is downloaded or submitted. Untick the dry run to get the steps that follow.", "when": ["dry_oth"] }
         ] },
         { "title": "use the fetched samplesheet", "when": ["input=public", "!dry_oth"], "lines": [
+          { "comment": "Only after the fetch job has finished (status line above): this copies the job's output, which does not exist until then." },
           { "words": ["cp", { "value": "project", "suffix": "/results/fetch/fetch/output/samplesheet/samplesheet.csv" }, { "value": "project", "suffix": "/inputs/samplesheet.csv" }], "when": ["assay=atacseq"] },
           { "comment": "fetchngs names the samples after the experiment accessions and sets every replicate to 1: edit the sample and replicate columns of inputs/samplesheet.csv.", "when": ["assay=atacseq"] },
           { "comment": "The fetched samplesheet is at results/fetch/fetch/output/samplesheet/samplesheet.csv. Write inputs/samplesheet.csv from its sample, fastq_1 and fastq_2 columns, with the header sample,fastq_1,fastq_2,replicate,antibody,control: replicate numbers, each sample's antibody, and as control the sample name of its Input/IgG (blank for the Input/IgG samples).", "when": ["assay=chipseq"] },
@@ -200,9 +204,13 @@
           { "comment": "Define comparisons above to write inputs/contrasts.csv too; the analysis needs at least one.", "when": ["!con_has"] },
           { "comment": "The analysis (analyze, compare, report) is not part of this page.", "when": ["con_has"] }
         ] },
-        { "title": "check the project", "when": ["!dry_oth_public"], "lines": [
-          { "comment": "For public data: once the fetch has finished and inputs/samplesheet.csv is edited.", "when": ["input=public"] },
-          { "words": [{ "value": "assay", "prefix": "lab-" }, "check", { "flag": "--project-dir", "value": "project" }, { "flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml" }, { "flag": "--samplesheet", "value": "project", "suffix": "/inputs/samplesheet.csv" }] }
+        { "title": "what check needs (run it later)", "when": ["!dry_oth_public"], "lines": [
+          { "comment": "`check` validates the whole project, so it fails on a new one. It needs at least one comparison in inputs/contrasts.csv, and a samplesheet and config that are filled in." },
+          { "comment": "ChIP / CUT&RUN / CUT&Tag: a real antibody (and control) in every row of the samplesheet, not the EDIT_ANTIBODY / EDIT_CONTROL placeholders.", "when": ["assay=chipseq"] },
+          { "comment": "PRO-seq with spike-in on: spikein.size_factor_file in the config (sample and size_factor columns), or map to a combined genome (hg38_dm6), or spikein.enabled: false.", "when": ["assay=proseq"] },
+          { "comment": "Public data: also after the fetch job has finished and inputs/samplesheet.csv is edited.", "when": ["input=public"] },
+          { "comment": "The map --dry-run in the next step validates the samplesheet already. When the above is in place:" },
+          { "asComment": true, "words": [{ "value": "assay", "prefix": "lab-" }, "check", { "flag": "--project-dir", "value": "project" }, { "flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml" }, { "flag": "--samplesheet", "value": "project", "suffix": "/inputs/samplesheet.csv" }] }
         ] },
         { "title": "map with nf-core (Slurm)", "when": ["!dry_oth_public"], "lines": [
           { "words": [{ "value": "assay", "prefix": "lab-" }, "map", { "flag": "--project-dir", "value": "project" }, { "flag": "--samplesheet", "value": "project", "suffix": "/inputs/samplesheet.csv" }, { "flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml" }, { "flag": "--genome", "value": "genome" }, { "flag": "--run-name", "value": "run_name", "when": ["run_name"] }, "--dry-run"] },
