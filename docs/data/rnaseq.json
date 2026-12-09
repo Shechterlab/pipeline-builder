@@ -103,6 +103,9 @@
         { "id": "group_order", "type": "text", "list": true, "label": "Group order", "hint": "Group names, comma-separated, to present first (e.g. CTRL,D2,D4).", "when": ["input=fastq|nfcore"] },
         { "id": "run_name", "type": "text", "label": "Run name", "hint": "Names the expression run; the isoforms step is told to add to it.", "when": ["input=fastq|nfcore"] },
         { "id": "contrast_only", "type": "text", "list": true, "label": "Only these comparisons (isoform analyses)", "hint": "Contrast IDs, comma-separated; the isoform modules run for these only.", "when": ["input=fastq|nfcore", "isoforms_on"] },
+        { "id": "report_title", "type": "text", "label": "Report title", "hint": "Shown at the top of the report; the pipeline's default is \"RNA-seq analysis report\"." },
+        { "id": "report_analyst", "type": "text", "label": "Analyst name", "hint": "Printed in the report header." },
+        { "id": "report_full", "type": "checkbox", "label": "Also write the long reports (report --full)", "default": false, "hint": "expression_report.html / .pdf, and the isoforms one when there are isoform results.", "when": ["!dry_run"] },
         { "id": "dry_run", "type": "checkbox", "label": "Dry run only: write the job scripts, submit nothing", "default": false }
       ]
     }
@@ -173,6 +176,8 @@
           { "words": ["lab-rnaseq", "config", "set", "analysis.log2fc_threshold", { "value": "log2fc_num" }], "when": ["log2fc_changed"] },
           { "words": ["lab-rnaseq", "config", "set", "genesets.gmt_files", { "value": "gmt_list" }], "when": ["gmt_list"] },
           { "words": ["lab-rnaseq", "config", "set", "figures.formats", { "value": "formats_list" }], "when": ["formats_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "reporting.title", { "value": "report_title" }], "when": ["report_title"] },
+          { "words": ["lab-rnaseq", "config", "set", "reporting.analyst", { "value": "report_analyst" }], "when": ["report_analyst"] },
           { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_allow_unreplicated", "true"], "when": ["isoforms_on", "rmats", "rmats_leads"] },
           { "words": ["lab-rnaseq", "config", "set", "analysis.apa_allow_unreplicated", "true"], "when": ["isoforms_on", "apa", "apa_leads"] }
         ] },
@@ -189,7 +194,7 @@
         ] },
         { "title": "wait for the jobs, then write the report", "when": ["!dry_run"], "lines": [
           { "words": ["lab-rnaseq", "status", "--watch"] },
-          { "words": ["lab-rnaseq", "report"] }
+          { "words": ["lab-rnaseq", "report", { "flag": "--full", "when": ["report_full"] }] }
         ] },
         { "title": "if something stops (leave these commented until needed)", "when": ["!dry_run"], "lines": [
           { "comment": "lab-rnaseq next     # what to run next, and why" },
@@ -228,14 +233,16 @@
           { "words": ["lab-rnaseq", "config", "set", "analysis.padj_threshold", { "value": "padj_num" }], "when": ["padj_changed"] },
           { "words": ["lab-rnaseq", "config", "set", "analysis.log2fc_threshold", { "value": "log2fc_num" }], "when": ["log2fc_changed"] },
           { "words": ["lab-rnaseq", "config", "set", "genesets.gmt_files", { "value": "gmt_list" }], "when": ["gmt_list"] },
-          { "words": ["lab-rnaseq", "config", "set", "figures.formats", { "value": "formats_list" }], "when": ["formats_changed"] }
+          { "words": ["lab-rnaseq", "config", "set", "figures.formats", { "value": "formats_list" }], "when": ["formats_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "reporting.title", { "value": "report_title" }], "when": ["report_title"] },
+          { "words": ["lab-rnaseq", "config", "set", "reporting.analyst", { "value": "report_analyst" }], "when": ["report_analyst"] }
         ] },
         { "title": "submit the expression analysis", "when": ["!dry_run"], "lines": [
           { "words": ["lab-rnaseq", "run", { "flag": "--project-dir", "text": "analysis" }, { "flag": "--count-matrix", "value": "matrix" }, { "flag": "--metadata", "value": "metadata", "when": ["!meta_has"] }, { "flag": "--metadata", "text": "analysis/inputs/metadata.csv", "when": ["meta_has"] }, { "flag": "--organism", "value": "organism" }] }
         ] },
         { "title": "wait for the jobs, then write the report", "when": ["!dry_run"], "lines": [
           { "words": ["lab-rnaseq", "status", "--watch"] },
-          { "words": ["lab-rnaseq", "report"] }
+          { "words": ["lab-rnaseq", "report", { "flag": "--full", "when": ["report_full"] }] }
         ] },
         { "title": "if something stops (leave these commented until needed)", "when": ["!dry_run"], "lines": [
           { "comment": "lab-rnaseq next     # what to run next, and why" },

@@ -384,7 +384,7 @@ test('advanced section: collapsible, after Analyses, fields as specified, defaul
   assert.equal(ids[ids.indexOf('analyses') + 1], 'advanced');
   const sec = spec.sections.find((s) => s.id === 'advanced');
   assert.equal(sec.title, 'Advanced (optional)'); assert.ok(sec.collapsible);
-  assert.deepEqual(sec.fields.map((f) => f.id), ['padj', 'log2fc', 'gmt', 'formats', 'group_order', 'run_name', 'contrast_only', 'dry_run']);
+  assert.deepEqual(sec.fields.map((f) => f.id), ['padj', 'log2fc', 'gmt', 'formats', 'group_order', 'run_name', 'contrast_only', 'report_title', 'report_analyst', 'report_full', 'dry_run']);
   const d = B.defaultState(spec);
   assert.equal(d.padj, '0.05'); assert.equal(d.log2fc, '0.585');
   assert.deepEqual(d.formats, ['pdf', 'png']);
@@ -511,4 +511,18 @@ test('advanced section: the choices survive the URL hash', () => {
   const back = B.fromHash(spec, '#' + B.toHash(spec, st));
   assert.equal(text(back), text(st));
   assert.equal(B.toHash(spec, { padj: '0.05', log2fc: '0.585', formats: ['pdf', 'png'] }), '');
+});
+
+test('report title, analyst and long reports: set only when given, in both input paths, with schema keys', () => {
+  assert.equal(cfgKeys['reporting.title'], 'string'); assert.equal(cfgKeys['reporting.analyst'], 'string');
+  for (const input of ['nfcore', 'matrix']) {
+    const plain = cmdLines(build({ input }));
+    assert.ok(!plain.some((l) => l.includes('reporting.') || l.includes('--full')), input);
+    const lines = cmdLines(build({ input, report_title: 'KO: day 2', report_analyst: ' A. B ', report_full: true }));
+    assert.ok(lines.includes("lab-rnaseq config set reporting.title 'KO: day 2'"), input);
+    assert.ok(lines.includes("lab-rnaseq config set reporting.analyst 'A. B'"), input);
+    assert.ok(lines.includes('lab-rnaseq report --full'), input);
+    for (const l of lines) assert.deepEqual(problems(l), [], l);
+    assert.ok(!cmdLines(build({ input, report_full: true, dry_run: true })).some((l) => l.includes('--full')));
+  }
 });
