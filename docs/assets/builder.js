@@ -73,7 +73,7 @@
     return st;
   }
 
-  var PRESET_OF = { hg38: 'human', mm10: 'mouse' };
+  var PRESET_OF = { hg38: 'human', mm10: 'mouse', mm39: 'mouse' };
 
   function listText(spec, id, st) {
     var f = allFields(spec).filter(function (x) { return x.id === id; })[0];
@@ -1162,7 +1162,7 @@
         sel.addEventListener('change', function () {
           state[f.id] = sel.value;
           if (f.id === 'organism') {                      // the usual genome for the organism, unless a custom one is chosen
-            if (sel.value === 'human' && state.genome === 'mm10') state.genome = 'hg38';
+            if (sel.value === 'human' && (state.genome === 'mm10' || state.genome === 'mm39')) state.genome = 'hg38';
             if (sel.value === 'mouse' && state.genome === 'hg38') state.genome = 'mm10';
           }
           update();

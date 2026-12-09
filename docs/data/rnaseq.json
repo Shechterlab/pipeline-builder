@@ -52,7 +52,7 @@
         { "id": "nfcore", "type": "text", "label": "nf-core results path (optional)", "hint": "Leave empty when it is nfcore_rnaseq/ inside the experiment folder.", "when": ["input=nfcore"] },
         { "id": "matrix", "type": "text", "label": "Count matrix", "when": ["input=matrix"] },
         { "id": "metadata", "type": "text", "label": "Metadata CSV", "hint": "Needs sample and condition columns. Empty the table below to use your own file.", "when": ["input=matrix", "!meta_has"] },
-        { "id": "genome", "type": "select", "label": "Genome", "default": "hg38", "options": ["hg38", "mm10", "hg38_dm6"], "when": ["input=fastq|nfcore"] },
+        { "id": "genome", "type": "select", "label": "Genome", "default": "hg38", "options": ["hg38", "mm10", "mm39", "hg38_dm6"], "hint": "mm39 (GRCm39) has to be staged in refgenie first: bash setup.sh --stage-references=mm39.", "when": ["input=fastq|nfcore"] },
         { "id": "organism", "type": "select", "label": "Organism", "default": "human", "options": ["human", "mouse", "drosophila", "rat", "zebrafish"], "when": [] },
         { "id": "strandedness", "type": "select", "label": "Strandedness", "default": "auto", "options": ["auto", "forward", "reverse", "unstranded"], "when": ["input=fastq"] },
         { "id": "single_end", "type": "checkbox", "label": "Single-end reads", "default": false, "when": ["input=fastq"] },
@@ -73,7 +73,7 @@
       "id": "analyses",
       "title": "4. Analyses",
       "fields": [
-        { "id": "expression", "type": "checkbox", "label": "Gene expression (DESeq2, edgeR, enrichment, report)", "default": true, "disabled": true },
+        { "id": "expression", "type": "checkbox", "label": "Gene expression (DESeq2, edgeR, enrichment, report)", "default": true, "disabled": true, "hint": "A comparison with one sample per group is ranked by GFOLD instead: its genes are leads (no p-values), and the report says so." },
         { "id": "isoforms", "type": "checkbox", "label": "Isoform-level analyses", "default": false, "disabledWhen": ["input=matrix"], "disabledReason": "Isoform analyses need BAM files, which a count matrix does not have." },
         { "id": "rmats", "type": "checkbox", "label": "rMATS splicing", "default": true, "group": "isoforms", "when": ["isoforms"] },
         { "id": "spliceimpact", "type": "checkbox", "label": "SpliceImpactR protein consequences", "default": true, "group": "isoforms", "requires": "rmats", "when": ["isoforms"] },
@@ -81,6 +81,8 @@
         { "id": "apa", "type": "checkbox", "label": "APA (3' UTR)", "default": true, "group": "isoforms", "when": ["isoforms"] },
         { "id": "ipa", "type": "checkbox", "label": "Intronic polyA", "default": true, "group": "isoforms", "when": ["isoforms"] },
         { "id": "isoformswitch", "type": "checkbox", "label": "Isoform switching", "default": true, "group": "isoforms", "when": ["isoforms"] },
+        { "id": "rmats_leads", "type": "checkbox", "label": "One sample per group: rMATS splicing leads (no test)", "default": false, "group": "isoforms", "requires": "rmats", "when": ["isoforms"], "hint": "rMATS without its test (--statoff): events past |dPSI| 0.1 with enough reads and a junction-count test that sees counting noise only. SpliceImpactR, cryptic exons and sashimi plots read them." },
+        { "id": "apa_leads", "type": "checkbox", "label": "One sample per group: APA leads (no test)", "default": false, "group": "isoforms", "requires": "apa", "when": ["isoforms"], "hint": "LABRAT psi per sample; genes past |dpsi| 0.1, no p-value." },
         { "id": "design", "type": "checkbox", "label": "Design step: read the contrasts as series and combinations", "default": false },
         { "id": "go", "type": "checkgroup", "label": "GO ontologies", "options": ["BP", "MF", "CC"], "default": ["BP"], "derived": "go_list" },
         { "id": "collections", "type": "checkgroup", "label": "MSigDB collections", "options": ["H", "C2", "C5"], "default": ["H"], "derived": "collections_list" },
@@ -170,7 +172,9 @@
           { "words": ["lab-rnaseq", "config", "set", "analysis.padj_threshold", { "value": "padj_num" }], "when": ["padj_changed"] },
           { "words": ["lab-rnaseq", "config", "set", "analysis.log2fc_threshold", { "value": "log2fc_num" }], "when": ["log2fc_changed"] },
           { "words": ["lab-rnaseq", "config", "set", "genesets.gmt_files", { "value": "gmt_list" }], "when": ["gmt_list"] },
-          { "words": ["lab-rnaseq", "config", "set", "figures.formats", { "value": "formats_list" }], "when": ["formats_changed"] }
+          { "words": ["lab-rnaseq", "config", "set", "figures.formats", { "value": "formats_list" }], "when": ["formats_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_allow_unreplicated", "true"], "when": ["isoforms_on", "rmats", "rmats_leads"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.apa_allow_unreplicated", "true"], "when": ["isoforms_on", "apa", "apa_leads"] }
         ] },
         { "title": "check the project", "lines": [
           { "words": ["lab-rnaseq", "check"] }

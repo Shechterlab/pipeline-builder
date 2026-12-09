@@ -221,7 +221,7 @@
           "dest": "reference_preset",
           "choices": null,
           "default": "",
-          "help": "references.reference_preset (hg38, mm10)",
+          "help": "references.reference_preset (hg38, mm10, mm39)",
           "required": false,
           "nargs": null,
           "action": "store"
@@ -1394,7 +1394,7 @@
               "dest": "genome",
               "choices": null,
               "default": "",
-              "help": "refgenie genome (hg38, mm10, hg38_dm6, ...)",
+              "help": "refgenie genome (hg38, mm10, mm39, hg38_dm6, ...)",
               "required": false,
               "nargs": null,
               "action": "store"
@@ -1578,7 +1578,7 @@
               "dest": "genome",
               "choices": null,
               "default": "",
-              "help": "stage for this genome preset (hg38, mm10) with the lab config, without a project (what setup.sh --stage-references runs)",
+              "help": "stage for this genome preset (hg38, mm10, mm39) with the lab config, without a project (what setup.sh --stage-references runs)",
               "required": false,
               "nargs": null,
               "action": "store"
@@ -1655,7 +1655,7 @@
               "dest": "genome",
               "choices": null,
               "default": "",
-              "help": "genome preset (hg38, mm10, hg38_dm6, ...) with the lab config, no project needed",
+              "help": "genome preset (hg38, mm10, mm39, hg38_dm6, ...) with the lab config, no project needed",
               "required": false,
               "nargs": null,
               "action": "store"
@@ -1780,7 +1780,7 @@
               "dest": "genome",
               "choices": null,
               "default": "",
-              "help": "genome preset (hg38, mm10, hg38_dm6, ...) with the lab config, no project needed",
+              "help": "genome preset (hg38, mm10, mm39, hg38_dm6, ...) with the lab config, no project needed",
               "required": false,
               "nargs": null,
               "action": "store"
@@ -2192,7 +2192,7 @@
           "dest": "genome",
           "choices": null,
           "default": "",
-          "help": "refgenie genome (hg38, mm10, hg38_dm6, ...; default: the project's references.reference_alias or reference_preset when run in or beside a project, else hg38)",
+          "help": "refgenie genome (hg38, mm10, mm39, hg38_dm6, ...; default: the project's references.reference_alias or reference_preset when run in or beside a project, else hg38)",
           "required": false,
           "nargs": null,
           "action": "store"

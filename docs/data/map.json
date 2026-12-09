@@ -90,7 +90,7 @@
       "id": "mapping",
       "title": "5. Reference and cluster",
       "fields": [
-        { "id": "genome", "type": "select", "label": "Genome", "default": "hg38", "options": ["hg38", "mm10", "hg38_dm6", "dm6", "rn6", "danRer11"], "hint": "A refgenie genome name; the references must be staged (see the install step)." },
+        { "id": "genome", "type": "select", "label": "Genome", "default": "hg38", "options": ["hg38", "mm10", "mm39", "hg38_dm6", "dm6", "rn6", "danRer11"], "hint": "A refgenie genome name; the references must be staged (see the install step)." },
         { "id": "account", "type": "text", "label": "Slurm account (optional)", "when": ["assay=rnaseq"] },
         { "id": "partition", "type": "text", "label": "Slurm partition (optional)", "when": ["assay=rnaseq"] }
       ]

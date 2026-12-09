@@ -4,6 +4,7 @@
  "keys": {
   "analysis.abundance_heatmap_top_genes": "integer",
   "analysis.allow_annotation_mismatch": "boolean",
+  "analysis.apa_allow_unreplicated": "boolean",
   "analysis.apa_dpsi_threshold": "number",
   "analysis.apa_qc_imputation": "string",
   "analysis.apa_qc_max_missingness": "number",
