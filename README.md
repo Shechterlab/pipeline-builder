@@ -10,7 +10,7 @@ All three share the [Samples & comparisons](#samples--comparisons) block.
 
 ## RNA-seq analysis builder
 
-A static page (plain HTML, CSS and JS; no build, no analytics) that writes the `lab-rnaseq` commands for the lab's RNA-seq pipeline from a few choices: FASTQ folder, nf-core/rnaseq results or a count matrix; genome, organism, analyses, enrichment and figure style, and, in a collapsed "Advanced (optional)" section, thresholds, your own gene sets, figure formats, group order, run name, a contrast subset and a dry run only. Empty or unchanged advanced fields write nothing. Copy the commands or download them as a `.sh`; the choices are kept in the page address.
+A static page (plain HTML, CSS and JS; no build, no analytics) that writes the `lab-rnaseq` commands for the lab's RNA-seq pipeline from a few choices: FASTQ folder, nf-core/rnaseq results or a count matrix; genome (hg38, mm10, mm39, hg38_dm6), organism, analyses (with, for one sample per group, the rMATS and APA leads settings `analysis.rmats_allow_unreplicated` / `analysis.apa_allow_unreplicated`), enrichment and figure style, and, in a collapsed "Advanced (optional)" section, thresholds, your own gene sets, figure formats, group order, run name, a contrast subset and a dry run only. Empty or unchanged advanced fields write nothing. Copy the commands or download them as a `.sh`; the choices are kept in the page address.
 
 Serve `docs/` (GitHub Pages, or `python3 -m http.server -d docs`) and open it. Each page loads its spec from `docs/data/` (`rnaseq.json`, `map.json`, `proteomics.json`), so it needs http, not `file://`.
 

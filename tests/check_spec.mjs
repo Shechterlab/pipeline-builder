@@ -130,9 +130,9 @@ test('dropdown values the page offers are accepted by the CLI where it states ch
 });
 
 test('every command the page can emit, over all combinations of options, is a valid lab-rnaseq command line', () => {
-  const bools = ['install', 'stage_refs', 'single_end', 'isoforms', 'rmats', 'spliceimpact', 'sashimi', 'apa', 'ipa', 'isoformswitch', 'design'];
+  const bools = ['install', 'stage_refs', 'single_end', 'isoforms', 'rmats', 'spliceimpact', 'sashimi', 'apa', 'ipa', 'isoformswitch', 'rmats_leads', 'apa_leads', 'design'];
   const selects = {
-    genome: ['hg38', 'mm10', 'hg38_dm6'], organism: ['human', 'mouse', 'drosophila', 'rat', 'zebrafish'],
+    genome: ['hg38', 'mm10', 'mm39', 'hg38_dm6'], organism: ['human', 'mouse', 'drosophila', 'rat', 'zebrafish'],
     strandedness: ['auto', 'forward', 'reverse', 'unstranded'], style: ['', 'paper', 'paper_single', 'grant', 'slide']
   };
   const texts = [{}, { account: 'acct', partition: 'part', email: 'a@b.org', nfcore: '/x/y', exp: '/e', fastq_dir: '/f', matrix: '/m', metadata: '/md' }];
@@ -150,7 +150,7 @@ test('every command the page can emit, over all combinations of options, is a va
       states++;
     }
   }
-  assert.ok(states === 3 * 2048 && commands > 50000);
+  assert.ok(states === 3 * 8192 && commands > 50000);
 });
 
 test('the checker itself rejects an unknown flag, subcommand and missing positional', () => {
@@ -253,6 +253,18 @@ test('nf-core input: no mapping, setup with optional results path, settings, che
   // preset only when genome and organism agree
   assert.ok(!cmdLines(build({ input: 'nfcore', organism: 'mouse', genome: 'hg38' })).some((l) => l.includes('--reference-preset')));
   assert.ok(cmdLines(build({ input: 'nfcore', organism: 'human', genome: 'hg38_dm6' })).some((l) => l.endsWith('--reference-preset hg38') || l.includes('--reference-preset hg38 ')));
+});
+
+test('one sample per group: leads settings only with their module, mm39 a mouse preset', () => {
+  const lines = cmdLines(build({ input: 'nfcore', isoforms: true, rmats_leads: true, apa_leads: true }));
+  assert.ok(lines.includes('lab-rnaseq config set analysis.rmats_allow_unreplicated true'));
+  assert.ok(lines.includes('lab-rnaseq config set analysis.apa_allow_unreplicated true'));
+  const noRmats = cmdLines(build({ input: 'nfcore', isoforms: true, rmats: false, rmats_leads: true, apa_leads: true }));
+  assert.ok(!noRmats.some((l) => l.includes('rmats_allow_unreplicated')));
+  assert.ok(noRmats.includes('lab-rnaseq config set analysis.apa_allow_unreplicated true'));
+  assert.ok(!cmdLines(build({ input: 'nfcore', rmats_leads: true })).some((l) => l.includes('allow_unreplicated')));   // isoforms off
+  assert.ok(!cmdLines(build({ input: 'matrix', isoforms: true, rmats_leads: true })).some((l) => l.includes('allow_unreplicated')));
+  assert.ok(cmdLines(build({ input: 'nfcore', organism: 'mouse', genome: 'mm39' })).some((l) => l.includes('--reference-preset mm39')));
 });
 
 test('isoforms: only for nf-core/FASTQ input, modules in the CLI order, dependencies enforced', () => {
