@@ -252,6 +252,22 @@
   function cleanId(v) { return oneLine(v).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80); }
   function safeLabel(v) { return oneLine(v).replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, ''); }
 
+  // group names as lab-rnaseq setup writes them (design.py safe_label): anything but A-Z a-z 0-9 _ becomes _
+  function groupName(g) { return safeLabel(g) || 'group'; }
+  function rewrittenNote(map, what) {
+    var from = Object.keys(map);
+    if (!from.length) return '';
+    return (what || 'Group names') + ' are written with only letters, digits and _ (as lab-rnaseq setup writes them): ' +
+      from.slice(0, 4).map(function (g) { return g + ' -> ' + map[g]; }).join(', ') + (from.length > 4 ? ' (+' + (from.length - 4) + ' more)' : '') + '.';
+  }
+  // two groups that become the same name once rewritten (D6-G and D6_G)
+  function clashNote(groups) {
+    var by = {}, out = [];
+    groups.forEach(function (g) { (by[groupName(g)] = by[groupName(g)] || []).push(g); });
+    Object.keys(by).forEach(function (k) { if (by[k].length > 1) out.push(by[k].join(' and ') + ' -> ' + k); });
+    return out.length ? 'These groups become the same name once rewritten: ' + out.slice(0, 3).join('; ') + '. Rename one of them.' : '';
+  }
+
   function groupsOf(rows) {
     var seen = {}, out = [];
     (rows || []).forEach(function (r) { if (r.group && !seen[r.group]) { seen[r.group] = true; out.push(r.group); } });
@@ -348,7 +364,7 @@
     });
     var kind = col.fastq_1 !== undefined ? 'nf-core samplesheet' : (as[col.sample] === 'sample' && header[col.sample] === 'label' ? 'experimental design (label column)'
       : (col.group !== undefined ? 'metadata table' : 'sample list'));
-    notes.push(rows.length + ' sample(s) read from a ' + kind + '.');
+    notes.push(rows.length + ' sample(s) read from ' + (/^[aeiou]/i.test(kind) ? 'an ' : 'a ') + kind + '.');
     if (col.group === undefined) notes.push('No condition / group column: groups taken from the sample names (<group>_REP<n>, trailing _<n>); edit them in the table.');
     else if (derivedGroup) notes.push('Group taken from the name for ' + derivedGroup + ' sample(s) with an empty group cell.');
     if (derivedRep) notes.push('Replicate taken from the name for ' + derivedRep + ' sample(s).');
@@ -390,13 +406,27 @@
     if (intens.length && intens.length < names.length) notes.push(names.length + ' columns pasted; ' + intens.length + ' look like intensity columns (LFQ intensity, Intensity, iBAQ, ...) and became labels.');
     var families = {};
     intens.forEach(function (n) { families[n.match(PG_PREFIX)[0].replace(/\s+$/, '').toLowerCase()] = true; });
-    if (Object.keys(families).length > 1) notes.push('More than one intensity family was pasted (' + Object.keys(families).join(', ') + '). lab-proteomics reads every column whose name has an underscore: keep one family (for example LFQ intensity) in the protein table.');
+    if (Object.keys(families).length > 1) notes.push('More than one intensity family was pasted (' + Object.keys(families).join(', ') + '). A label is the part after the prefix, so one row per label is kept; lab-proteomics reads LFQ intensity, else Intensity (input.intensity_prefix picks another family).');
     return { labels: labels, notes: notes };
   }
+  // lab-proteomics matches a design label to the intensity column "<prefix> <label>" (MaxQuant): the label is the part after
+  // the prefix. A name without a prefix (Ctrl_1_LFQ, a generic table's column) is the label as it is.
+  var FAMILY_RANK = ['lfq intensity', 'maxlfq intensity', 'intensity', 'ibaq'];
+  function familyRank(name) {
+    var m = PG_PREFIX.exec(name), i = m ? FAMILY_RANK.indexOf(m[0].replace(/\s+$/, '').toLowerCase()) : -1;
+    return i < 0 ? FAMILY_RANK.length : i;
+  }
+  function designLabel(name) { return PG_PREFIX.test(name) ? labelStem(name) : name; }
   function rowsFromColumnNames(text) {
-    return parseColumnNames(text).labels.map(function (l) {
-      var row = blankRow(), d = splitSample(labelStem(l));
-      row.sample = row.key = l; row.group = d.group; row.replicate = d.replicate;
+    var best = {}, order = [];
+    parseColumnNames(text).labels.forEach(function (l) {          // one row per label: with several families, the first of LFQ / Intensity / iBAQ
+      var lab = designLabel(l);
+      if (!(lab in best)) { best[lab] = l; order.push(lab); }
+      else if (familyRank(l) < familyRank(best[lab])) best[lab] = l;
+    });
+    return order.map(function (lab) {
+      var row = blankRow(), d = splitSample(labelStem(lab));
+      row.sample = lab; row.key = best[lab]; row.group = d.group; row.replicate = d.replicate;
       return row;
     });
   }
@@ -439,22 +469,24 @@
   function metadataLines(pipe, rows) {
     var t = TABLES[pipe], notes = [];
     if (!t) return { lines: [], notes: notes, samples: 0 };
-    var seen = {}, out = [], dup = [], noGroup = [], noRep = [], noUnderscore = [];
+    var seen = {}, out = [], dup = [], noGroup = [], noRep = [], renamed = {};
     (rows || []).forEach(function (r) {
       if (!r.sample) return;
       if (seen[r.sample]) { dup.push(r.sample); return; }
       seen[r.sample] = true;
       if (!r.group) noGroup.push(r.sample);
       if (!r.replicate) noRep.push(r.sample);
-      if (pipe === 'proteomics' && !/_[^_]+$/.test(r.sample)) noUnderscore.push(r.sample);
-      var field = { sample: r.sample, label: r.sample, condition: r.group, replicate: r.replicate, antibody: r.antibody };
+      var cond = r.group ? groupName(r.group) : '';
+      if (r.group && cond !== r.group) renamed[r.group] = cond;
+      var field = { sample: r.sample, label: r.sample, condition: cond, replicate: r.replicate, antibody: r.antibody };
       out.push(t.meta.map(function (c) { return csvField(field[c] || ''); }).join(','));
     });
     function few(l) { return l.slice(0, 4).join(', ') + (l.length > 4 ? ' (+' + (l.length - 4) + ' more)' : ''); }
     if (dup.length) notes.push('Sample named twice, the first row is used: ' + few(dup));
     if (noGroup.length) notes.push('No group for ' + few(noGroup) + ': fill the group column of the table.');
     if (pipe === 'chipseq' && out.length && (rows || []).some(function (r) { return r.sample && !r.antibody; })) notes.push('ChIP / CUT&RUN / CUT&Tag: the antibody column of metadata.csv is empty for some samples; fill it in the table.');
-    if (noUnderscore.length) notes.push('lab-proteomics only reads intensity columns whose name has an underscore; these have none: ' + few(noUnderscore));
+    var rn = rewrittenNote(renamed);
+    if (rn) notes.push(rn);
     return { lines: out.length ? [t.meta.join(',')].concat(out) : [], notes: notes, samples: out.length, noRep: noRep };
   }
 
@@ -528,10 +560,15 @@
     return { comps: r.comps, slots: r.added ? { target: '', reference: '' } : { target: slots.target, reference: slots.reference }, error: r.error, added: r.added };
   }
 
+  // ids in a typed list that are not among the defined ones
+  function unknownIds(items, known) {
+    return (items || []).filter(function (x, i, a) { return known.indexOf(x) < 0 && a.indexOf(x) === i; });
+  }
+
   function contrastLines(items) {
     var valid = items.filter(function (c) { return c.valid; });
     if (!valid.length) return [];
-    return [CONTRAST_HEADER.join(',')].concat(valid.map(function (c) { return [c.id, 'condition', c.reference, c.target].map(csvField).join(','); }));
+    return [CONTRAST_HEADER.join(',')].concat(valid.map(function (c) { return [c.id, 'condition', groupName(c.reference), groupName(c.target)].map(csvField).join(','); }));
   }
 
   // ---- state in the page address (compact) and as a small JSON file
@@ -587,9 +624,20 @@
     });
     var base = String(st.genome || '').split('_')[0];
     d.preset = PRESET_OF[base] && PRESET_OF[base] === st.organism ? base : '';
+    d.organism_expected = PRESET_OF[base] || '';
+    d.organism_notes = [];
+    var genomeField = allFields(spec).filter(function (f) { return f.id === 'genome'; })[0];
+    if (genomeField && fieldIds.indexOf('organism') >= 0 && holds(genomeField.when, st) && d.organism_expected && d.organism_expected !== st.organism) {
+      d.organism_notes.push('Genome ' + st.genome + ' is a ' + d.organism_expected + ' genome but Organism is ' + st.organism + ': lab-rnaseq setup rejects that pair. Set Organism to ' + d.organism_expected + ', or pick another genome.');
+    }
     allFields(spec).forEach(function (f) {
       if (f.list) {                                       // comma-separated text: <id>_items (array), <id>_list (joined)
         var items = String(st[f.id] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+        if (f.safe) {                                     // group names: written as lab-rnaseq setup writes them
+          var ren = {};
+          items = items.map(function (x) { var y = groupName(x); if (y !== x) ren[x] = y; return y; });
+          d[f.id + '_notes'] = rewrittenNote(ren) ? [rewrittenNote(ren)] : [];
+        }
         d[f.id + '_items'] = items; d[f.id + '_list'] = items.join(',');
       }
       if (f.numeric) {                                    // a valid number in range: <id>_num; <id>_changed when not the default
@@ -617,7 +665,26 @@
       d.con_lines = contrastLines(resolved); d.con_has = good.length > 0;
       d.con_notes = resolved.filter(function (c) { return !c.valid; }).slice(0, 4).map(function (c) {
         return 'Left out of contrasts.csv (a group is not in the table): ' + c.target + ' vs ' + c.reference; });
+      var renC = {};                                             // groups of the written comparisons that setup would rewrite
+      good.forEach(function (c) { [c.target, c.reference].forEach(function (g) { if (groupName(g) !== g) renC[g] = groupName(g); }); });
+      if (rewrittenNote(renC)) d.con_notes.push(rewrittenNote(renC));
       d.samples_n = meta.samples; d.comps_n = good.length; d.any_table = d.meta_has || d.con_has;
+      var clash = clashNote(groups);
+      if (clash) d.meta_notes = d.meta_notes.concat([clash]);
+      d.comp_ids = good.map(function (c) { return c.id; });
+      // the comparison ids the page writes (known only when the page writes contrasts.csv); "Only these comparisons" is checked against them
+      d.comp_ids_known = good.length > 0 && (st.input === 'matrix' || !!st.define_comps);
+      d.contrast_only_notes = [];
+      if (fieldIds.indexOf('contrast_only') >= 0) {
+        if (!d.comp_ids_known) {                      // ids drafted by setup have only letters, digits and _ (design.py safe_label)
+          var renId = {};
+          d.contrast_only_items = d.contrast_only_items.map(function (x) { var y = safeLabel(x) || x; if (y !== x) renId[x] = y; return y; });
+          d.contrast_only_list = d.contrast_only_items.join(',');
+          if (rewrittenNote(renId, 'Comparison ids')) d.contrast_only_notes.push(rewrittenNote(renId, 'Comparison ids'));
+        }
+        d.contrast_unknown = d.comp_ids_known ? unknownIds(d.contrast_only_items, d.comp_ids) : [];
+        if (d.contrast_unknown.length) d.contrast_only_notes.push('Not a defined comparison id: ' + d.contrast_unknown.join(', ') + '. Defined here: ' + d.comp_ids.join(', ') + '.');
+      }
       d.samples_visible = (spec.samples.showWhen || [[]]).some(function (alt) { return holds(alt, Object.assign({}, st, d)); });
     }
     // spec "flags": named conditions, so a step can say "not (dry run and FASTQ input)"
@@ -715,6 +782,7 @@
           if (!holds(l.when, r.vals)) return;
           if (l.comment !== undefined) lines.push({ kind: 'comment', text: l.comment });
           else if (l.notes !== undefined) (r.vals[l.notes] || []).forEach(function (t) { lines.push({ kind: 'comment', text: t }); });
+          else if (l.asComment) lines.push({ kind: 'comment', text: lineText(spec, l, r) });     // a command shown commented out
           else if (l.heredoc) lines.push({ kind: 'cmd', text: heredocText(spec, l.heredoc, r) });
           else lines.push({ kind: 'cmd', text: lineText(spec, l, r) });
         });
@@ -733,13 +801,20 @@
     }).join('\n\n') + '\n';
   }
 
+  // The downloaded .sh: conda made available to the script (a non-interactive shell has no `conda activate` until its hook is
+  // loaded), then `set -e`. Not -u (conda's activate scripts read unset variables) and not pipefail (no line pipes). With -e a failed
+  // step stops the script instead of running the steps after it on missing output. Plain `status` lines only print: the script still
+  // has to be read step by step, which its header says.
+  var CONDA_HOOK = 'eval "$(conda shell.bash hook)" 2>/dev/null || source "$(conda info --base)/etc/profile.d/conda.sh"';
   function toScript(spec, text) {
     var name = (spec.script && spec.script.name) || 'Shechter Lab RNA-seq command builder';
     return '#!/usr/bin/env bash\n' +
       '# Written by the ' + name + '.\n' +
-      '# There is no `set -euo pipefail` on purpose: some steps wait on Slurm jobs (' + ((spec.script && spec.script.waits) || 'map --status --watch,\n# status --watch') + ')\n' +
-      '# and a non-zero exit while a job is still running must not stop the script.\n' +
-      '# Run it step by step, reading each step\'s output, rather than unattended.\n\n' + text;
+      '# Run it step by step, reading each step\'s output, rather than unattended: some steps submit Slurm jobs and the next step\n' +
+      '# needs their output (' + ((spec.script && spec.script.waits) || 'map --status --watch,\n# status --watch') + ').\n' +
+      '# `set -e` stops the script at the first command that fails. There is no -u (conda\'s activate scripts need unset variables) and no pipefail.\n' +
+      (/^conda activate /m.test(text) ? CONDA_HOOK + '\n' : '') +
+      'set -e\n\n' + text;
   }
 
   // ------------------------------------------------------------------ URL hash: only what differs from the defaults
@@ -833,7 +908,8 @@
     removeComparison: removeComparison, setComparisonId: setComparisonId, defaultReference: defaultReference, fillSlot: fillSlot,
     nextSlot: nextSlot, dropOnSlot: dropOnSlot, submitSlots: submitSlots, encodeRows: encodeRows, decodeRows: decodeRows,
     encodeComps: encodeComps, decodeComps: decodeComps, samplesToJson: samplesToJson, samplesFromJson: samplesFromJson,
-    hashTooBig: hashTooBig, blankRow: blankRow, csvField: csvField
+    hashTooBig: hashTooBig, blankRow: blankRow, csvField: csvField, groupName: groupName, safeLabel: safeLabel, unknownIds: unknownIds,
+    designLabel: designLabel, clashNote: clashNote
   };
 
   // ================================================================== the page
@@ -1046,13 +1122,15 @@
       apply({ comps: r.comps, slots: slots, error: r.error, added: r.added });
     });
 
+    // a group as the files will hold it: D6G-TSA is written D6G_TSA (lab-rnaseq setup rewrites it the same way)
+    function shown(g) { var n = groupName(g); return n === g ? g : g + ' \u2192 ' + n; }
     function renderChips(groups) {
       chips.textContent = '';
       groupList.textContent = '';
       groups.forEach(function (g) { groupList.appendChild(el('option', { value: g })); });
       if (!groups.length) { chips.appendChild(el('span', { class: 'hint', text: 'Groups appear here once the table has them.' })); return; }
       groups.forEach(function (g) {
-        var b = el('button', { type: 'button', class: 'chip', draggable: 'true', title: 'Drag onto Target or Reference, or tap', text: g });
+        var b = el('button', { type: 'button', class: 'chip', draggable: 'true', title: groupName(g) === g ? 'Drag onto Target or Reference, or tap' : 'Written as ' + groupName(g) + ' in the files. Drag onto Target or Reference, or tap', text: shown(g) });
         b.addEventListener('dragstart', function (e) { e.dataTransfer.setData('text/plain', g); e.dataTransfer.effectAllowed = 'copy'; b.classList.add('dragging'); });
         b.addEventListener('dragend', function () { b.classList.remove('dragging'); });
         b.addEventListener('click', function () {
@@ -1069,7 +1147,7 @@
       [[selT, 'target'], [selR, 'reference']].forEach(function (p) {
         p[0].textContent = '';
         p[0].appendChild(el('option', { value: '', text: p[1] === 'target' ? 'Choose the target group' : 'Choose the reference group' }));
-        groups.forEach(function (g) { p[0].appendChild(el('option', { value: g, text: g })); });
+        groups.forEach(function (g) { p[0].appendChild(el('option', { value: g, text: shown(g) })); });
         p[0].value = slots[p[1]];
       });
       [[slotT, 'target'], [slotR, 'reference']].forEach(function (p) {
@@ -1077,7 +1155,7 @@
         if (slots[p[1]]) {
           var clr = el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Clear the ' + p[1] + ' slot', text: '×' });
           clr.addEventListener('click', function () { slots[p[1]] = ''; syncPick(ctx.state()); });
-          p[0].appendChild(el('span', { class: 'chip fixed', text: slots[p[1]] })); p[0].appendChild(clr);
+          p[0].appendChild(el('span', { class: 'chip fixed', text: shown(slots[p[1]]) })); p[0].appendChild(clr);
         } else p[0].appendChild(el('span', { class: 'hint', text: 'drop a group here' }));
       });
       allBtn.textContent = groups.length ? 'All vs ' + (slots.reference || defaultReference(groups)) : 'All vs one reference';
@@ -1122,11 +1200,28 @@
   }
 
   function start(spec) {
-    var state = fromHash(spec, location.hash);
+    var state = fromHash(spec, location.hash), organismTouched = false;
+    // an address that names a genome but no organism: the genome's organism (a shared link with only genome=mm10 would be rejected by setup)
+    function loadState() {
+      state = fromHash(spec, location.hash);
+      organismTouched = /(^#|&)organism=/.test(location.hash);
+      var g = String(state.genome || '').split('_')[0];
+      if (!organismTouched && spec.sections.some(function (sec) { return sec.fields.some(function (f) { return f.id === 'organism'; }); }) && PRESET_OF[g]) state.organism = PRESET_OF[g];
+    }
+    loadState();
     var form = $('#builder-form');
     form.innerHTML = '';
     var controls = {};                                   // id -> {row, inputs, ...}
     var sectionEls = [], samplesUI = null;
+
+    // a warning under a field (derived <id>_notes), part of the field's accessible description
+    function addWarn(row, input, f) {
+      var w = el('small', { class: 'hint reason', id: 'f-' + f.id + '-warn', hidden: '', role: 'status' });
+      row.appendChild(w);
+      controls['__warn_' + f.id] = w;
+      var d = input.getAttribute('aria-describedby');
+      input.setAttribute('aria-describedby', (d ? d + ' ' : '') + w.id);
+    }
 
     function fieldRow(f) {
       var id = 'f-' + f.id, row, hint = f.hint ? el('small', { class: 'hint', text: f.hint, id: id + '-hint' }) : null;
@@ -1159,9 +1254,15 @@
           sel.appendChild(el('option', { value: o, text: (f.optionLabels && f.optionLabels[o]) || o }));
         });
         row = el('div', { class: 'field' }, [el('label', { for: id, text: f.label }), sel]);
+        if (hint) { row.appendChild(hint); sel.setAttribute('aria-describedby', id + '-hint'); }
+        addWarn(row, sel, f);
         sel.addEventListener('change', function () {
           state[f.id] = sel.value;
+          if (f.id === 'genome' && !organismTouched && controls.organism && PRESET_OF[String(sel.value).split('_')[0]]) {
+            state.organism = PRESET_OF[String(sel.value).split('_')[0]];     // the genome says the organism, unless the user chose one
+          }
           if (f.id === 'organism') {                      // the usual genome for the organism, unless a custom one is chosen
+            organismTouched = true;
             if (sel.value === 'human' && (state.genome === 'mm10' || state.genome === 'mm39')) state.genome = 'hg38';
             if (sel.value === 'mouse' && state.genome === 'hg38') state.genome = 'mm10';
           }
@@ -1169,10 +1270,11 @@
         });
         controls[f.id] = { row: row, input: sel, field: f };
       } else if (f.type === 'textarea') {
-        var ta = el('textarea', { id: id, rows: String(f.rows || 6), autocomplete: 'off', spellcheck: 'false', wrap: 'off', placeholder: (spec.placeholders && spec.placeholders[f.id]) || '' });
+        var ta = el('textarea', { id: id, rows: String(f.rows || 6), autocomplete: 'off', spellcheck: 'false', placeholder: (spec.placeholders && spec.placeholders[f.id]) || '' });
         if (hint) ta.setAttribute('aria-describedby', id + '-hint');
         row = el('div', { class: 'field field-wide' }, [el('label', { for: id, text: f.label }), ta]);
         if (hint) row.appendChild(hint);
+        addWarn(row, ta, f);
         ta.addEventListener('input', function () { state[f.id] = multiLine(ta.value, f.lineMax); update(true); });
         controls[f.id] = { row: row, input: ta, field: f };
       } else {
@@ -1180,8 +1282,14 @@
         if (hint) inp.setAttribute('aria-describedby', id + '-hint');
         row = el('div', { class: 'field' }, [el('label', { for: id, text: f.label }), inp]);
         if (hint) row.appendChild(hint);
+        addWarn(row, inp, f);
         inp.addEventListener('input', function () { state[f.id] = oneLine(inp.value); update(true); });
         controls[f.id] = { row: row, input: inp, field: f };
+        if (f.suggest) {                                  // the ids defined in the table, as buttons that add to / remove from the list
+          var sug = el('div', { class: 'chips suggest', role: 'group', 'aria-label': 'Defined comparison ids' });
+          row.appendChild(sug);
+          controls[f.id].suggest = sug;
+        }
       }
       if (f.wide) row.classList.add('field-wide');
       return row;
@@ -1201,7 +1309,8 @@
           var rid = 'in-' + i.id;
           var r = el('input', { type: 'radio', name: 'input', id: rid, value: i.id });
           r.addEventListener('change', function () { state.input = i.id; update(); });
-          rg.appendChild(el('label', { class: 'choice', for: rid }, [r, el('span', {}, [el('b', { text: i.label }), el('small', { text: i.hint })])]));
+          r.setAttribute('aria-labelledby', rid + '-name'); r.setAttribute('aria-describedby', rid + '-hint');   // the name is the label only; the hint describes it
+          rg.appendChild(el('label', { class: 'choice', for: rid }, [r, el('span', {}, [el('b', { id: rid + '-name', text: i.label }), el('small', { id: rid + '-hint', text: i.hint })])]));
         });
         sec.appendChild(rg);
         controls.__radios = rg;
@@ -1230,6 +1339,7 @@
     var isoBlock = $('#isoform-block');
     if (isoBlock && controls.isoforms) isoBlock.parentNode.insertBefore(controls.isoforms.row, isoBlock);
 
+
     var pre = $('#out'), status = $('#copy-status');
     var lastText = '';
 
@@ -1250,12 +1360,37 @@
           var reason = f.disabledWhen && holds(f.disabledWhen, vals) ? f.disabledReason
             : (f.requires && !state[f.requires] ? 'Needs rMATS splicing.' : (f.disabled ? 'Always on.' : ''));
           c.note.textContent = reason; c.note.hidden = !reason;
+          c.note.className = 'hint' + (reason && !(f.disabled && reason === 'Always on.') ? ' reason' : '');   // "Always on." is information, not a warning
         } else if (f.type === 'checkgroup') {
           f.options.forEach(function (o) { c.boxes[o].checked = state[f.id].indexOf(o) >= 0; });
         } else if (!typing || document.activeElement !== c.input) {
           c.input.value = state[f.id];
         }
       });
+      allFields(spec).forEach(function (f) {              // warnings from the page's checks (<id>_notes) and the suggested values
+        var w = controls['__warn_' + f.id], c = controls[f.id], notes = vals[f.id + '_notes'];
+        if (w) { w.textContent = (notes || []).join(' '); w.hidden = !(notes && notes.length); }
+        if (c && c.suggest) {
+          var ids = vals.comp_ids_known ? vals[f.suggest] || [] : [], sig = ids.join('\u0001') + '|' + vals[f.id + '_list'];
+          c.suggest.hidden = !ids.length;
+          if (c.suggestSig !== sig) {
+            c.suggestSig = sig; c.suggest.textContent = '';
+            var have = vals[f.id + '_items'] || [];
+            ids.forEach(function (id) {
+              var on = have.indexOf(id) >= 0;
+              var b = el('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', text: id });
+              b.addEventListener('click', function () {
+                var cur = String(state[f.id] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+                state[f.id] = (cur.indexOf(id) >= 0 ? cur.filter(function (x) { return x !== id; }) : cur.concat([id])).join(',');
+                update();
+              });
+              c.suggest.appendChild(b);
+            });
+          }
+        }
+      });
+      var isoEl = $('#isoform-block');                    // no empty bar when none of its options shows
+      if (isoEl) isoEl.hidden = !Array.prototype.some.call(isoEl.children, function (k) { return !k.hidden; });
       if (samplesUI) samplesUI.sync(state, vals);
       var res = assemble(spec, state);
       lastText = render(res.blocks);
@@ -1278,13 +1413,30 @@
     $('#copy-btn').addEventListener('click', function () {
       copyText(lastText).then(function () { say('Copied'); }, function () { say('Copy failed: select the text and copy it'); });
     });
+    // narrow screens: the commands are far below the form, so a bar at the bottom jumps to them and copies (hidden while they are on screen)
+    var outBox = $('.output');
+    if (outBox) {
+      outBox.id = outBox.id || 'commands';
+      var jump = el('button', { type: 'button', class: 'btn primary', text: 'Jump to commands' });
+      var jcopy = el('button', { type: 'button', class: 'btn', text: 'Copy' });
+      var bar = el('div', { class: 'jump-bar', role: 'group', 'aria-label': 'Commands shortcuts' }, [jump, jcopy]);
+      document.body.appendChild(bar);
+      jump.addEventListener('click', function () { outBox.scrollIntoView({ behavior: 'smooth', block: 'start' }); pre.focus({ preventScroll: true }); });
+      jcopy.addEventListener('click', function () {
+        copyText(lastText).then(function () { jcopy.textContent = 'Copied'; }, function () { jcopy.textContent = 'Copy failed'; });
+        clearTimeout(jcopy.t); jcopy.t = setTimeout(function () { jcopy.textContent = 'Copy'; }, 2000);
+      });
+      if (typeof IntersectionObserver === 'function') {
+        new IntersectionObserver(function (es) { bar.classList.toggle('away', es[es.length - 1].isIntersecting); }, { threshold: 0.05 }).observe(outBox);
+      }
+    }
     $('#download-btn').addEventListener('click', function () {
       var blob = new Blob([toScript(spec, lastText)], { type: 'text/x-shellscript' });
       var a = el('a', { download: (spec.script && spec.script.file) || 'lab-rnaseq-commands.sh', href: URL.createObjectURL(blob) });
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
     });
-    window.addEventListener('hashchange', function () { state = fromHash(spec, location.hash); update(); });
+    window.addEventListener('hashchange', function () { loadState(); update(); });
     update();
   }
 

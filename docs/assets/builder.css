@@ -83,8 +83,10 @@ main { padding-block: 20px 48px; }
 .field-check, .subgroup, .field-group { grid-column: 1 / -1; }
 .hint { color: var(--muted); font-size: 0.8rem; }
 .hint.reason { color: var(--accent-dark); }
+.chips.suggest .chip { cursor: pointer; }
+.chip.on { background: var(--teal); color: #fff; }
 input[type="text"], select, textarea { font: inherit; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); width: 100%; }
-textarea { font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.45; resize: vertical; min-height: 5.5em; white-space: pre; overflow: auto; }
+textarea { font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.45; resize: vertical; min-height: 5.5em; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
 .field-wide { grid-column: 1 / -1; }
 input[type="text"]::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.8; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, pre:focus-visible, .choice:has(input:focus-visible) { outline: 2px solid var(--teal-600); outline-offset: 2px; }
@@ -113,7 +115,9 @@ legend { font-weight: 500; font-size: 0.88rem; padding: 0; margin-bottom: 2px; }
 .btn.primary { background: var(--teal); color: #fff; }
 .btn.primary:hover { background: var(--teal-600); }
 .status { color: var(--muted); font-size: 0.85rem; min-width: 5ch; }
-pre#out { margin: 0 0 8px; background: var(--code-bg); color: var(--code-ink); padding: 12px 14px; border-radius: var(--radius); overflow-x: auto; font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 70vh; overflow-y: auto; }
+pre#out { --lh: calc(0.82rem * 1.55); --pad: 12px; scroll-padding-block: var(--pad); margin: 0 0 8px; background: var(--code-bg); color: var(--code-ink); padding: 0 14px; border: solid var(--code-bg); border-width: var(--pad) 0; border-radius: var(--radius); overflow-x: auto; font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 70vh; overflow-y: auto; }
+/* a whole number of lines fits the box, so no line is cut at the bottom edge */
+@supports (height: round(down, 10px, 3px)) { pre#out { max-height: calc(round(down, 70vh - 2 * var(--pad), var(--lh)) + 2 * var(--pad)); } }
 .error { color: var(--accent-dark); }
 footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; padding-block: 16px; }
 footer .wrap { padding-block: 0; }
@@ -175,3 +179,29 @@ ul.comps li.invalid { border-color: var(--accent); }
 ul.comps li input[type="text"] { width: min(16rem, 100%); font-family: var(--font-mono); font-size: 0.82rem; padding: 4px 8px; }
 ul.comps .what { flex: 1 1 8rem; font-size: 0.86rem; color: var(--ink-2); }
 ul.comps li:not([class]) .hint, ul.comps li.hint { border: 0; background: none; }
+
+/* narrow screens: the commands are far down, so a bar at the bottom jumps to them; touch targets are at least 44px */
+.jump-bar { display: none; }
+@media (max-width: 999px) {
+  .jump-bar { display: flex; gap: 8px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line-strong); box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12); }
+  .jump-bar .btn { flex: 1 1 0; }
+  .jump-bar.away { display: none; }
+  body { padding-bottom: 64px; }
+}
+@media (max-width: 640px) {
+  .site-nav a, .theme-btn, .btn, .small-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+  .site-nav a { padding-inline: 14px; }
+  .check, .check.inline { min-height: 44px; align-items: center; }
+  .check.inline { margin-right: 6px; }
+  .check input { margin-top: 0; width: 20px; height: 20px; flex: none; }
+  .choice { min-height: 44px; }
+  .choice input { margin-top: 2px; width: 20px; height: 20px; flex: none; }
+  .icon-btn { width: 44px; height: 44px; font-size: 1.2rem; }
+  .chip { min-height: 44px; min-width: 44px; padding-inline: 16px; }
+  footer a { display: inline-block; padding-block: 14px; }
+  input[type="text"], select { min-height: 44px; }
+  table.samples input[type="text"] { min-height: 44px; }
+  table.samples td:last-child { width: 3.2rem; }
+  details.collapsible > summary { min-height: 44px; align-items: center; }
+  .dropzone { min-height: 44px; }
+}

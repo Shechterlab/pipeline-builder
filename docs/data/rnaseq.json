@@ -100,9 +100,9 @@
         { "id": "log2fc", "type": "text", "numeric": true, "min": 0, "label": "log2 fold-change threshold", "hint": "Pipeline default 0.585 (1.5-fold); written only when changed.", "default": "0.585" },
         { "id": "gmt", "type": "text", "list": true, "label": "Custom gene sets (GMT files)", "hint": "One or more paths, comma-separated (no commas inside a path). Each is scored by fgsea in every comparison." },
         { "id": "formats", "type": "checkgroup", "label": "Figure formats", "options": ["pdf", "png"], "default": ["pdf", "png"], "derived": "formats_list" },
-        { "id": "group_order", "type": "text", "list": true, "label": "Group order", "hint": "Group names, comma-separated, to present first (e.g. CTRL,D2,D4).", "when": ["input=fastq|nfcore"] },
+        { "id": "group_order", "type": "text", "list": true, "label": "Group order", "hint": "Group names, comma-separated, to present first (e.g. CTRL,D2,D4). Written as lab-rnaseq setup writes group names: only letters, digits and _.", "safe": true, "when": ["input=fastq|nfcore"] },
         { "id": "run_name", "type": "text", "label": "Run name", "hint": "Names the expression run; the isoforms step is told to add to it.", "when": ["input=fastq|nfcore"] },
-        { "id": "contrast_only", "type": "text", "list": true, "label": "Only these comparisons (isoform analyses)", "hint": "Contrast IDs, comma-separated; the isoform modules run for these only.", "when": ["input=fastq|nfcore", "isoforms_on"] },
+        { "id": "contrast_only", "type": "text", "list": true, "label": "Only these comparisons (isoform analyses)", "hint": "Contrast IDs, comma-separated; the isoform modules run for these only. With comparisons defined above, the page checks the IDs against them.", "suggest": "comp_ids", "when": ["input=fastq|nfcore", "isoforms_on"] },
         { "id": "dry_run", "type": "checkbox", "label": "Dry run only: write the job scripts, submit nothing", "default": false }
       ]
     }
@@ -153,6 +153,7 @@
           { "words": ["cd", { "value": "exp" }] }
         ] },
         { "title": "create the analysis project", "lines": [
+          { "notes": "organism_notes" },
           { "words": ["lab-rnaseq", "setup", { "flag": "--nfcore-results", "value": "nfcore", "when": ["nfcore"] }, { "flag": "--organism", "value": "organism" }, { "flag": "--reference-preset", "value": "preset", "when": ["input=nfcore", "preset"] }, { "flag": "--modules", "value": "modules_list", "when": ["isoforms_on"] }] },
           { "comment": "Review analysis/inputs/metadata.csv and analysis/inputs/contrasts.csv before going on." }
         ] },
@@ -180,10 +181,12 @@
           { "words": ["lab-rnaseq", "check"] }
         ] },
         { "title": "gene expression (dry run first, then submit)", "lines": [
+          { "notes": "group_order_notes" },
           { "words": ["lab-rnaseq", "expression", "--dry-run", { "flag": "--run-name", "value": "run_name" }, { "flag": "--group-order", "value": "group_order_list" }, { "flag": "--design", "when": ["design"] }] },
           { "words": ["lab-rnaseq", "expression", { "flag": "--run-name", "value": "run_name" }, { "flag": "--group-order", "value": "group_order_list" }, { "flag": "--design", "when": ["design"] }], "when": ["!dry_run"] }
         ] },
         { "title": "isoforms (adds to the expression run)", "when": ["isoforms_on"], "lines": [
+          { "notes": "contrast_only_notes" },
           { "comment": "Dry run only: isoforms attaches to an expression run, which a dry run does not create. Untick the dry run to get this step.", "when": ["dry_run"] },
           { "when": ["!dry_run"], "words": ["lab-rnaseq", "isoforms", { "flag": "--run", "value": "run_name" }, { "flag": "--modules", "value": "modules_list" }, { "flag": "--contrast", "each": "contrast_only_items" }, { "flag": "--group-order", "value": "group_order_list" }, { "flag": "--design", "when": ["design"] }] }
         ] },

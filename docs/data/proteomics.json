@@ -39,8 +39,8 @@
       "fields": [
         { "id": "project", "type": "text", "trimSlash": true, "label": "Project folder", "hint": "init creates it. Use an absolute path: the config's file paths are read by the cluster jobs." },
         { "id": "proj_name", "type": "text", "label": "Project name (optional)", "hint": "init --name; empty uses the folder's name." },
-        { "id": "protein_data", "type": "text", "wide": true, "label": "Protein table", "hint": "Absolute path to the MaxQuant or Proteome Discoverer export (input.protein_data). lab-proteomics reads the columns Accession and Description (or Symbol) and every column whose name contains an underscore as an intensity column: keep one intensity family (for example LFQ) in the table." },
-        { "id": "columns", "type": "textarea", "lineMax": 40000, "compact": "columns", "rows": 5, "label": "Intensity column names", "hint": "Paste the table's header line (tab-separated) or the intensity column names, one per line. The LFQ intensity / Intensity / iBAQ columns become the labels; other columns are ignored.", "wide": true }
+        { "id": "protein_data", "type": "text", "wide": true, "label": "Protein table", "hint": "Absolute path to the protein table (input.protein_data). lab-proteomics reads MaxQuant proteinGroups.txt, Proteome Discoverer exports, DIA-NN report.pg_matrix.tsv, FragPipe combined_protein.tsv, or a generic table (Accession and Symbol or Description, one column per sample); input.protein_format names the format, else it is read from the header. Each design label must name a sample in the table: the MaxQuant column LFQ intensity Ctrl_1 has the label Ctrl_1." },
+        { "id": "columns", "type": "textarea", "lineMax": 40000, "compact": "columns", "rows": 5, "label": "Intensity column names", "hint": "Paste the table's header line (tab-separated) or the column names, one per line. In a proteinGroups header the LFQ intensity / Intensity / iBAQ columns become the labels without the prefix (LFQ intensity Ctrl_1 is the label Ctrl_1); other columns are ignored.", "wide": true }
       ]
     },
     {
@@ -107,7 +107,7 @@
         { "title": "write the experimental design (label, condition, replicate)", "lines": [
           { "notes": "meta_notes" },
           { "comment": "Paste the protein table's header line or its intensity column names in section 2, or add rows in section 3: this step then writes inputs/experimental_design.csv for you.", "when": ["!meta_has"] },
-          { "comment": "label must match the intensity column names of the protein table exactly; condition is the group.", "when": ["meta_has"] },
+          { "comment": "label is the sample name in the protein table: for MaxQuant the part of the intensity column after its prefix (LFQ intensity Ctrl_1 has the label Ctrl_1); for DIA-NN, FragPipe or a generic table the column name as it is. condition is the group.", "when": ["meta_has"] },
           { "heredoc": { "target": [{ "value": "project", "suffix": "/inputs/experimental_design.csv" }], "body": "meta_lines" }, "when": ["meta_has"] }
         ] },
         { "title": "write the comparisons", "lines": [

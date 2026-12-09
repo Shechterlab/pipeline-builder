@@ -152,7 +152,7 @@ test('the checker itself rejects an unknown flag, subcommand and missing flag', 
 test('flags per assay: ATAC / ChIP / PRO-seq map takes the same flags, RNA-seq has its own', () => {
   const atac = labLines({ assay: 'atacseq', project: '/p' });
   const chip = labLines({ assay: 'chipseq', project: '/p' }), pro = labLines({ assay: 'proseq', project: '/p' });
-  assert.equal(atac.length, 5, 'init, check, map dry run, map, status');
+  assert.equal(atac.length, 4, 'init, map dry run, map, status: check is a comment (it fails on a new project)');
   assert.deepEqual(chip.map((l) => l.replace('lab-chipseq', 'lab-atacseq')), atac);
   assert.deepEqual(pro.map((l) => l.replace('lab-proseq', 'lab-atacseq')), atac);
   const rna = labLines({ assay: 'rnaseq', exp: '/e', fastq_dir: '/f' });
@@ -197,13 +197,12 @@ test('RNA-seq, public data: accessions.csv, fetchngs with its parameters verifie
   assert.ok(B.allFields(spec).find((f) => f.id === 'dry_run').when.includes('!rna_public'));
 });
 
-test('ATAC-seq, FASTQ folder: init, samplesheet heredoc, check, map dry run, map, status', () => {
+test('ATAC-seq, FASTQ folder: init, samplesheet heredoc, map dry run, map, status; check is only described', () => {
   const st = { assay: 'atacseq', input: 'fastq', project: '/p/atac', fastq_dir: '/data/fq', fastq_list: 'WT_rep1_R1.fastq.gz\nWT_rep1_R2.fastq.gz', genome: 'mm10', run_name: 'run1', proj_name: 'my atac' };
   const lines = cmdLines(build(st));
   const labs = lines.filter((l) => l.startsWith('lab-'));
   assert.deepEqual(labs, [
     "lab-atacseq init --project-dir '/p/atac' --name 'my atac'",
-    "lab-atacseq check --project-dir '/p/atac' --config '/p/atac'/inputs/project_config.yaml --samplesheet '/p/atac'/inputs/samplesheet.csv",
     "lab-atacseq map --project-dir '/p/atac' --samplesheet '/p/atac'/inputs/samplesheet.csv --config '/p/atac'/inputs/project_config.yaml --genome mm10 --run-name 'run1' --dry-run",
     "lab-atacseq map --project-dir '/p/atac' --samplesheet '/p/atac'/inputs/samplesheet.csv --config '/p/atac'/inputs/project_config.yaml --genome mm10 --run-name 'run1'",
     "lab-atacseq status --project-dir '/p/atac' --stage map"
@@ -211,7 +210,11 @@ test('ATAC-seq, FASTQ folder: init, samplesheet heredoc, check, map dry run, map
   assert.deepEqual(heredoc(st), ["cat > '/p/atac'/inputs/samplesheet.csv <<'EOF'", 'sample,fastq_1,fastq_2,replicate',
     'WT_rep1,/data/fq/WT_rep1_R1.fastq.gz,/data/fq/WT_rep1_R2.fastq.gz,1', 'EOF']);
   const i = (s) => lines.findIndex((l) => l.startsWith(s));
-  assert.ok(i('lab-atacseq init') < i('cat > ') && i('cat > ') < i('lab-atacseq check') && i('lab-atacseq check') < i('lab-atacseq map'));
+  assert.ok(i('lab-atacseq init') < i('cat > ') && i('cat > ') < i('lab-atacseq map'));
+  assert.ok(!lines.some((l) => /^lab-\w+ check/.test(l)), 'check fails on a fresh project (no contrasts, spike-in, antibody placeholders): not emitted');
+  assert.match(text(st), /^# lab-atacseq check --project-dir '\/p\/atac' --config .*\n/m);
+  assert.match(text(st), /`check` validates the whole project, so it fails on a new one\. It needs at least one comparison in inputs\/contrasts\.csv/);
+  assert.match(text(st), /map --dry-run in the next step validates the samplesheet/);
   assert.ok(!lines.some((l) => l.startsWith('sed -i \'s/^assay_type')), 'assay_type is ChIP-only');
   // mapping needs no comparisons: the empty contrasts.csv init writes is left alone
   assert.ok(!lines.some((l) => l.includes('contrasts.csv')));
@@ -248,13 +251,13 @@ test('PRO-seq: the strandedness column comes from the page; fetch is not offered
   assert.ok(B.normalize(spec, { assay: 'proseq', proseq_strand: 'sideways' }).proseq_strand === 'forward', 'a bad value falls back');
 });
 
-test('public data for ATAC / ChIP / PRO-seq: accessions heredoc, fetch dry run, fetch, status, then check and map', () => {
+test('public data for ATAC / ChIP / PRO-seq: accessions heredoc, fetch dry run, fetch, status, then map (check is described)', () => {
   for (const assay of ['atacseq', 'chipseq', 'proseq']) {
     const st = { assay, input: 'public', project: '/p', accessions: 'GSE163049\nSRR13242057 ERR1\nnot-an-id' };
     const lines = cmdLines(build(st));
     assert.deepEqual(heredoc(st), ["cat > '/p'/inputs/accessions.csv <<'EOF'", 'GSE163049', 'SRR13242057', 'ERR1', 'EOF'], 'one id per line, no header (what nf-core/fetchngs reads)');
     const labs = lines.filter((l) => l.startsWith('lab-')).map((l) => l.split(' ').slice(0, 2).join(' '));
-    assert.deepEqual(labs, [`lab-${assay} init`, `lab-${assay} fetch`, `lab-${assay} fetch`, `lab-${assay} status`, `lab-${assay} check`, `lab-${assay} map`, `lab-${assay} map`, `lab-${assay} status`]);
+    assert.deepEqual(labs, [`lab-${assay} init`, `lab-${assay} fetch`, `lab-${assay} fetch`, `lab-${assay} status`, `lab-${assay} map`, `lab-${assay} map`, `lab-${assay} status`]);
     const fetch = lines.filter((l) => l.startsWith(`lab-${assay} fetch`));
     assert.equal(fetch[0], `lab-${assay} fetch --project-dir '/p' --accessions '/p'/inputs/accessions.csv --config '/p'/inputs/project_config.yaml --run-name fetch --dry-run`);
     assert.equal(fetch[1], fetch[0].replace(' --dry-run', ''));
@@ -455,17 +458,20 @@ test('URL hash round trip keeps the choices, including pasted lists, and only st
   assert.equal(B.multiLine('a  \r\n\r\n b\n\n'), 'a\n b');
 });
 
-test('.sh download: map-page header, no set -euo pipefail, an explanatory comment instead', () => {
+test('.sh download: map-page header, conda hook, set -e with the reason in a comment', () => {
   const sh = B.toScript(spec, text({ assay: 'atacseq' }));
   assert.ok(sh.startsWith('#!/usr/bin/env bash\n# Written by the Shechter Lab map-reads command builder.\n'));
-  assert.ok(!/^set -/m.test(sh));
-  assert.match(sh, /^# .*set -euo pipefail.*on purpose.*Slurm/ms);
+  assert.match(sh, /^set -e$/m);
+  assert.ok(!/^set -\w*[uo]/m.test(sh));
+  assert.match(sh, /^# .*`set -e` stops the script.*no -u/ms);
+  assert.ok(sh.indexOf('eval "$(conda shell.bash hook)"') > 0 && sh.indexOf('eval "$(conda shell.bash hook)"') < sh.indexOf('\nconda activate lab_pipelines'));
   assert.equal(spec.script.file, 'map-reads-commands.sh');
   assert.ok(sh.includes('lab-atacseq map'));
   // the RNA-seq page keeps its own wording
   const rna = B.toScript(readJson('docs/data/rnaseq.json'), 'x\n');
   assert.match(rna, /Written by the Shechter Lab RNA-seq command builder\./);
   assert.match(rna, /\(map --status --watch,\n# status --watch\)/);
+  assert.ok(!rna.includes('conda shell.bash hook'), 'no conda activate in the text: no hook');
 });
 
 test('output groups commands under numbered "# step" lines, comments stay comments, heredocs stay whole', () => {
@@ -493,4 +499,21 @@ test('both pages carry the nav "Map reads" | "RNA-seq analysis" | "Proteomics", 
   const v = (h) => [/builder\.css\?v=(\w+)/.exec(h)[1], /builder\.js\?v=(\w+)/.exec(h)[1], /BUILDER_VERSION = '(\w+)'/.exec(h)[1]];
   assert.deepEqual([...new Set([...v(index), ...v(map)])].length, 1);
   for (const h of [index, map]) for (const id of ['theme-btn', 'copy-btn', 'download-btn', 'copy-status', 'out', 'builder-form']) assert.ok(h.includes(`id="${id}"`), id);
+});
+
+test('public data: the fetch job is waited for before the steps that need its output; RNA-seq switches conda env around nextflow', () => {
+  for (const assay of ['atacseq', 'chipseq', 'proseq']) {
+    const t = text({ assay, input: 'public', project: '/p', accessions: 'SRR1' });
+    const at = (re) => t.search(re);
+    assert.ok(at(/# STOP: fetch submits a Slurm job\. Wait for the fetch job to finish before continuing/) > at(new RegExp(`lab-${assay} fetch --project-dir '/p' .*--run-name fetch\\n`)), assay);
+    assert.ok(at(/# STOP: fetch/) < at(/# step \d+: use the fetched samplesheet/) && at(/# step \d+: use the fetched samplesheet/) < at(/# step \d+: map with nf-core/), assay);
+    assert.match(t, /# Do not go on until that status shows the fetch job finished\./);
+    assert.match(t, /# Only after the fetch job has finished \(status line above\)/);
+  }
+  const rna = text({ assay: 'rnaseq', input: 'public', exp: '/e', accessions: 'SRR1' }).split('\n');
+  const nf = rna.findIndex((l) => l.startsWith('nextflow run nf-core/fetchngs'));
+  assert.equal(rna[nf - 1], 'conda activate lab_nextflow');
+  assert.equal(rna[nf + 1], 'conda activate lab_pipelines');
+  // fetch is the only place that waits: FASTQ input has no STOP
+  assert.ok(!/# STOP/.test(text({ assay: 'atacseq', input: 'fastq', project: '/p' })));
 });

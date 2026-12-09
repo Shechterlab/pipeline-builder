@@ -140,12 +140,26 @@ test('pasted proteomics column names: a proteinGroups header, bare names, one li
   const header = ['Protein IDs', 'Majority protein IDs', 'Peptides', 'Sequence coverage [%]', 'LFQ intensity Ctrl_1', 'LFQ intensity Ctrl_2', 'LFQ intensity Treat_1', 'Intensity Ctrl_1', 'Reverse'].join('\t');
   const r = B.parseColumnNames(header);
   assert.deepEqual(r.labels, ['LFQ intensity Ctrl_1', 'LFQ intensity Ctrl_2', 'LFQ intensity Treat_1', 'Intensity Ctrl_1']);
-  assert.ok(r.notes.some((n) => /More than one intensity family/.test(n)), 'two families would both be read by lab-proteomics');
+  assert.ok(r.notes.some((n) => /More than one intensity family/.test(n)), 'two families: one row per label is kept');
   assert.deepEqual(B.parseColumnNames('Accession\nDescription\nCtrl_1_LFQ\nCtrl_2_LFQ\nT_1_LFQ').labels, ['Ctrl_1_LFQ', 'Ctrl_2_LFQ', 'T_1_LFQ']);
   assert.deepEqual(B.parseColumnNames('Ctrl_1, Ctrl_2, KO_1').labels, ['Ctrl_1', 'Ctrl_2', 'KO_1']);
   assert.deepEqual(B.parseColumnNames('LFQ intensity A_1 LFQ intensity A_2 LFQ intensity B_1').labels, ['LFQ intensity A_1', 'LFQ intensity A_2', 'LFQ intensity B_1']);
   const st = B.normalize(protSpec, { columns: header });
-  assert.deepEqual(st.samples.map((x) => [x.group, x.replicate]), [['Ctrl', '1'], ['Ctrl', '2'], ['Treat', '1'], ['Ctrl', '1']]);
+  // the design label is the part after the prefix (what `lab-proteomics check` matches), once per label: LFQ intensity wins over Intensity
+  assert.deepEqual(st.samples.map((x) => [x.sample, x.group, x.replicate]), [['Ctrl_1', 'Ctrl', '1'], ['Ctrl_2', 'Ctrl', '2'], ['Treat_1', 'Treat', '1']]);
+  assert.deepEqual(st.samples.map((x) => x.key), ['LFQ intensity Ctrl_1', 'LFQ intensity Ctrl_2', 'LFQ intensity Treat_1']);
+  const pre = { 'LFQ intensity WT_1': 'WT_1', 'Intensity KO_REP2': 'KO_REP2', 'iBAQ Mock-3': 'Mock-3', 'MaxLFQ intensity A_1': 'A_1', 'Ctrl_1_LFQ': 'Ctrl_1_LFQ', 'KO_2': 'KO_2' };
+  for (const [col, label] of Object.entries(pre)) {
+    assert.equal(B.designLabel(col), label, col);
+    assert.equal(B.rowsFromColumnNames(col)[0].sample, label, col);
+  }
+  // generic columns keep their whole name as the label; the group and replicate still come from the stem
+  const gen = B.normalize(protSpec, { columns: 'Accession\nDescription\nCtrl_1_LFQ\nCtrl_2_LFQ\nT_1_LFQ' }).samples;
+  assert.deepEqual(gen.map((x) => [x.sample, x.group, x.replicate]), [['Ctrl_1_LFQ', 'Ctrl', '1'], ['Ctrl_2_LFQ', 'Ctrl', '2'], ['T_1_LFQ', 'T', '1']]);
+  // a pasted proteinGroups header writes labels lab-proteomics check accepts: experimental_design.csv has no prefix
+  const design = cmdLines(protSpec, { project: '/p', columns: header }).find((l) => l.startsWith('cat > ') && l.includes('experimental_design.csv')).split('\n');
+  assert.deepEqual(design.slice(1, -1), ['label,condition,replicate', 'Ctrl_1,Ctrl,1', 'Ctrl_2,Ctrl,2', 'Treat_1,Treat,1']);
+  assert.ok(!design.some((l) => /intensity/i.test(l)));
   // a header line is kilobytes: it is not cut at 400 characters, and the address keeps the labels only
   const long = ['Protein IDs'].concat(Array.from({ length: 300 }, (_, i) => `LFQ intensity Sample_${i}_x`)).join('\t');
   assert.ok(long.length > 400);
@@ -225,7 +239,7 @@ for f in sys.argv[1:]:
 print(json.dumps(out))`, cases);
   assert.equal(r.status, 0, r.stderr);
   const got = JSON.parse(r.stdout);
-  for (const f of cases) assert.deepEqual(got[f], [['KO_48h_vs_WT', 'condition', 'WT', 'KO (48h)'], ['my_id', 'condition', 'WT', "it's"], ['a_b_vs_WT', 'condition', 'WT', 'a,b']], f);
+  for (const f of cases) assert.deepEqual(got[f], [['KO_48h_vs_WT', 'condition', 'WT', 'KO_48h'], ['my_id', 'condition', 'WT', 'it_s'], ['a_b_vs_WT', 'condition', 'WT', 'a_b']], f);   // groups written as setup writes them
 });
 
 test('heredoc bodies keep odd sample and group names literal: bash writes them out exactly, nothing runs', () => {
@@ -247,9 +261,9 @@ test('heredoc bodies keep odd sample and group names literal: bash writes them o
   const kept = B.normalize(mapSpec, st).samples;
   assert.deepEqual(kept.map((r) => r.sample), names.map((n) => n.trim()), 'cells are trimmed');
   assert.deepEqual(metaRows.slice(1).map((r) => r[0]), kept.map((r) => r.sample), 'sample names round-trip through CSV quoting');
-  assert.deepEqual(metaRows.slice(1).map((r) => r[1]), kept.map((r) => r.group));
-  assert.deepEqual(conRows[1].slice(2), [kept[1].group, kept[0].group]);
-  assert.deepEqual(conRows[2], ['x_y_z_vs_EOF', 'condition', 'EOF', 'x"y,z']);
+  assert.deepEqual(metaRows.slice(1).map((r) => r[1]), kept.map((r) => B.groupName(r.group)), 'condition: letters, digits and _ only');
+  assert.deepEqual(conRows[1].slice(2), [B.groupName(kept[1].group), B.groupName(kept[0].group)]);
+  assert.deepEqual(conRows[2], ['x_y_z_vs_EOF', 'condition', 'EOF', 'x_y_z']);
   assert.ok(meta.includes('$HOME_REP3') && meta.includes('"x""y,z_REP1"'));
   // the delimiter is unique among the body lines even when a body line is exactly EOF
 });
@@ -358,7 +372,7 @@ test('map page: ATAC / ChIP / PRO-seq write metadata.csv and contrasts.csv next 
     const lines = cmdLines(mapSpec, st), at = (s) => lines.findIndex((l) => l.startsWith(s));
     const files = heredocs(lines);
     assert.deepEqual(Object.keys(files), ["'/p'/inputs/samplesheet.csv", "'/p'/inputs/metadata.csv", "'/p'/inputs/contrasts.csv"], assay);
-    assert.ok(at("cat > '/p'/inputs/samplesheet.csv") < at("cat > '/p'/inputs/metadata.csv") && at("cat > '/p'/inputs/contrasts.csv") < at(`lab-${assay} check`), assay);
+    assert.ok(at("cat > '/p'/inputs/samplesheet.csv") < at("cat > '/p'/inputs/metadata.csv") && at("cat > '/p'/inputs/contrasts.csv") < at(`lab-${assay} map`), assay);
     assert.ok(at(`lab-${assay} init`) < at("cat > '/p'/inputs/samplesheet.csv"));
     assert.deepEqual(files["'/p'/inputs/metadata.csv"].slice(1).map((l) => l.split(',')[0]), ['KO_1', 'WT_1', 'WT_2']);
     assert.match(text(mapSpec, st), /replaces the header-only file init wrote/);
@@ -611,7 +625,10 @@ test('proteomics page text: the design and contrasts come from the table, no lab
   assert.match(text(protSpec, {}), /analyze stops with 'No valid contrasts found'/);
   assert.match(text(protSpec, {}), /header-only experimental_design\.csv/);
   // the hint says what the table needs
-  assert.match(protSpec.sections[1].fields.find((f) => f.id === 'protein_data').hint, /Accession and Description \(or Symbol\) .* underscore/);
+  const hint = protSpec.sections[1].fields.find((f) => f.id === 'protein_data').hint;
+  for (const f of ['MaxQuant proteinGroups\\.txt', 'Proteome Discoverer', 'DIA-NN', 'FragPipe', 'generic', 'LFQ intensity Ctrl_1 has the label Ctrl_1']) assert.match(hint, new RegExp(f), f);
+  assert.ok(!/underscore/.test(hint), 'an underscore is not required');
+  assert.match(text(protSpec, { columns: 'LFQ intensity Ctrl_1\nLFQ intensity KO_1' }), /label is the sample name in the protein table: for MaxQuant the part of the intensity column after its prefix/);
   // dry run: no submit, status or report
   const dry = cmdLines(protSpec, { dry_run: true }).filter((l) => l.startsWith('lab-proteomics'));
   assert.deepEqual(dry.map((l) => l.split(' ')[1]), ['init', 'check', 'analyze']);
