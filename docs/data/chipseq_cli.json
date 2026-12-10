@@ -712,6 +712,71 @@
           "action": "store_true"
         }
       ]
+    },
+    "spikein": {
+      "help": "Spike-in size factors from an nf-core/cutandrun output folder (its spike-in Bowtie 2 logs); no project config needed",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--nfcore-outdir"
+          ],
+          "dest": "nfcore_outdir",
+          "choices": null,
+          "default": null,
+          "help": "nf-core/cutandrun --outdir (default: the newest map run's)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--manifest"
+          ],
+          "dest": "manifest",
+          "choices": null,
+          "default": null,
+          "help": "map manifest.json naming the output (default: the newest)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--metadata"
+          ],
+          "dest": "metadata",
+          "choices": null,
+          "default": null,
+          "help": "metadata.csv, to name samples as the count matrix does (default: inputs/metadata.csv when present; else nf-core's library ids <group>_R<n>)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--outdir"
+          ],
+          "dest": "outdir",
+          "choices": null,
+          "default": null,
+          "help": "where the two TSVs go (default: results/spikein/)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        }
+      ]
     }
   }
 }
