@@ -3,7 +3,8 @@
 // 2. the command assembly: quoting, and which lines appear for which inputs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -98,7 +99,13 @@ test('every lab-rnaseq line written in the spec templates uses real subcommands 
     }
   }
   assert.ok(n >= 15, 'the spec should hold the pipeline commands');
-  assert.deepEqual([...new Set(seenCommented)].sort(), ['next', 'resume']);
+  assert.deepEqual([...new Set(seenCommented)].sort(), ['cancel', 'finish-run', 'logs', 'migrate', 'next', 'references', 'resume']);
+  // the flags named in those commented commands are real too
+  for (const step of spec.steps) for (const b of step.blocks) for (const l of b.lines) {
+    const m = l.comment !== undefined && /^lab-rnaseq\s+(\S+)(.*?)(#.*)?$/.exec(l.comment);
+    if (!m) continue;
+    for (const f of m[2].match(/--[a-z-]+/g) || []) assert.ok(optionOf(findSub(m[1]), f), `commented ${l.comment}: ${f} is not an option of ${m[1]}`);
+  }
 });
 
 test('config keys the spec writes exist in the pipeline defaults the page documents', () => {
@@ -327,12 +334,14 @@ test('count matrix input: run --dry-run, settings, run, then status and report',
     "cd '/e'",
     "lab-rnaseq run --dry-run --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv' --organism mouse",
     "lab-rnaseq config set project.slurm_account 'acc'",
+    "lab-rnaseq check --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv'",
     "lab-rnaseq run --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv' --organism mouse",
     'lab-rnaseq status --watch',
     'lab-rnaseq report'
   ]);
   assert.ok(!cmdLines(build({ input: 'matrix' })).some((l) => l.includes('config set')));
-  assert.ok(!cmdLines(build({ input: 'matrix' })).some((l) => /samplesheet|lab-rnaseq map|setup|check/.test(l)));
+  assert.ok(!cmdLines(build({ input: 'matrix' })).some((l) => /samplesheet|lab-rnaseq map|setup/.test(l)));
+  assert.ok(!cmdLines(build({ input: 'matrix' })).some((l) => l.includes('--reference-preset') || l.includes('--bam-manifest')));
 });
 
 test('output groups commands under numbered "# step" lines, with comments as comments', () => {
@@ -388,7 +397,7 @@ const advCfg = (o, base = nfIso) => cmdLines(build({ ...base, ...o })).filter((l
 
 test('advanced section: collapsible, after Analyses, fields as specified, defaults are the pipeline defaults', () => {
   const ids = spec.sections.map((s) => s.id);
-  assert.equal(ids[ids.indexOf('analyses') + 1], 'advanced');
+  assert.deepEqual(ids.slice(ids.indexOf('analyses')), ['analyses', 'special', 'settings', 'followups', 'advanced']);
   const sec = spec.sections.find((s) => s.id === 'advanced');
   assert.equal(sec.title, 'Advanced (optional)'); assert.ok(sec.collapsible);
   assert.deepEqual(sec.fields.map((f) => f.id), ['padj', 'log2fc', 'gmt', 'formats', 'group_order', 'run_name', 'contrast_only', 'report_title', 'report_analyst', 'report_full', 'dry_run']);
@@ -589,4 +598,326 @@ test('"Only these comparisons": ids are checked against the comparisons defined 
   // comparisons not defined here (setup drafts them): nothing to check against, nothing flagged
   assert.deepEqual(B.derive(spec, B.normalize(spec, { input: 'nfcore', isoforms: true, contrast_only: 'whatever_vs_x' })).contrast_unknown, []);
   assert.ok(spec.sections.flatMap((s) => s.fields).find((f) => f.id === 'contrast_only').suggest === 'comp_ids', 'the page offers the ids as buttons');
+});
+
+// ---------------------------------------------------------------- 4. special data, more settings, steps after the run
+const comments = (res) => res.blocks.flatMap((b) => b.lines.filter((l) => l.kind === 'comment').map((l) => l.text));
+const cfgLines = (res) => cmdLines(res).filter((l) => l.startsWith('lab-rnaseq config set'));
+const cfgOf = (o, base = { input: 'nfcore' }) => cfgLines(build({ ...base, ...o }));
+// the config key and value of a config set line, with the key checked against the schema list and the value against its type
+function checkCfg(line) {
+  const w = B.shellWords(line);
+  assert.ok(w[3].v in cfgKeys, `${w[3].v} is not in the pipeline's config schema`);
+  const t = cfgKeys[w[3].v], v = w[4].v;
+  if (t === 'number') assert.ok(Number.isFinite(Number(v)), line);
+  if (t === 'integer') assert.match(v, /^\d+$/, line);
+  if (t === 'boolean') assert.ok(['true', 'false'].includes(v), line);
+}
+// every command (and every commented-out command) of a build is valid
+function allValid(res) {
+  for (const l of cmdLines(res)) { assert.deepEqual(problems(l), [], l); if (/^lab-rnaseq config set /.test(l)) checkCfg(l); }
+  for (const c of comments(res)) if (/^lab-rnaseq [a-z-]+ --/.test(c)) assert.deepEqual(problems(c.replace(/\s+#.*$/, '')), [], c);
+}
+
+test('the genome hint says what is staged by default and that mm39 is not; fgsea and collection options are ones the pipeline resolves', () => {
+  const g = B.allFields(spec).find((f) => f.id === 'genome').hint;
+  assert.match(g, /mm10/); assert.match(g, /--stage-references=mm39/); assert.match(g, /hg38/);
+  const fg = B.allFields(spec).find((f) => f.id === 'fgsea'), co = B.allFields(spec).find((f) => f.id === 'collections');
+  for (const x of ['HALLMARK', 'REACTOME', 'KEGG', 'GO_BP', 'C2_CP', 'C3', 'C6', 'C7', 'C8']) assert.ok(fg.options.includes(x), `fgsea ${x}`);
+  for (const x of ['H', 'C2', 'C5']) assert.ok(co.options.includes(x));
+  assert.deepEqual(fg.default, ['HALLMARK', 'REACTOME']); assert.deepEqual(co.default, ['H']);
+  assert.deepEqual(spec.defaults.fgsea, ['HALLMARK', 'REACTOME']);
+  // every fgsea set resolves in run_clusterprofiler_contrast.R (resolve_fgsea_collection), when a lab_pipelines checkout is at hand
+  const lp = [process.env.LAB_PIPELINES, path.join(root, '../lab_pipelines'), '/home/claude/lab_pipelines'].filter(Boolean).find((d) => existsSync(path.join(d, 'lab-rnaseq/R/run_clusterprofiler_contrast.R')));
+  if (lp) {
+    const src = readFileSync(path.join(lp, 'lab-rnaseq/R/run_clusterprofiler_contrast.R'), 'utf8');
+    const fn = src.slice(src.indexOf('resolve_fgsea_collection <- function'), src.indexOf('res_path <-'));
+    for (const x of fg.options) assert.ok(new RegExp(`\\b${x} = list\\(`).test(fn), `fgsea set ${x} does not resolve in the pipeline`);
+  }
+  const lines = cfgOf({ fgsea: ['KEGG', 'GO_BP', 'C7'], collections: ['H', 'C3'] });
+  assert.deepEqual(lines, ['lab-rnaseq config set genesets.collections H,C3', 'lab-rnaseq config set analysis.fgsea_sets KEGG,GO_BP,C7']);
+  const back = B.fromHash(spec, '#' + B.toHash(spec, { fgsea: ['C8', 'HALLMARK'], collections: ['C6'] }));
+  assert.deepEqual(back.fgsea, ['HALLMARK', 'C8']); assert.deepEqual(back.collections, ['C6']);
+});
+
+test('samplesheet --sample-regex: written only when set, quoted, FASTQ input only', () => {
+  const sheet = (o) => cmdLines(build({ input: 'fastq', fastq_dir: '/f', ...o })).find((l) => l.includes('samplesheet'));
+  assert.equal(sheet({}), "lab-rnaseq samplesheet '/f'");
+  assert.equal(sheet({ sample_regex: '^(.+?)_S[0-9]+_' }), "lab-rnaseq samplesheet '/f' --sample-regex '^(.+?)_S[0-9]+_'");
+  assert.equal(sheet({ sample_regex: "a'b $(id)", strandedness: 'reverse', single_end: true }), "lab-rnaseq samplesheet '/f' --strandedness reverse --single-end --sample-regex 'a'\\''b $(id)'");
+  assert.ok(!cmdLines(build({ input: 'nfcore', sample_regex: 'x' })).some((l) => l.includes('--sample-regex')));
+  assert.ok(optionOf(findSub('samplesheet'), '--sample-regex'));
+  allValid(build({ input: 'fastq', sample_regex: '^(.+)_R1' }));
+});
+
+test('UMIs: a pattern file for map, input.umi settings after setup; nothing without a pattern, nothing for the other inputs', () => {
+  const base = { input: 'fastq', exp: '/e', fastq_dir: '/f' };
+  const plain = text(base);
+  assert.equal(text({ ...base, umi: true }), plain.replace('# step 3: map', '# step 3: map') && text({ ...base, umi: true }));
+  assert.ok(!cmdLines(build({ ...base, umi: true })).some((l) => /extra-params|input\.umi|cat >/.test(l)), 'no pattern: nothing is written');
+  assert.match(text({ ...base, umi: true }), /# UMIs: give the UMI pattern from your kit's documentation\. It has no default/);
+  const lines = cmdLines(build({ ...base, umi: true, umi_method: 'regex', umi_pattern: "^(?P<umi_1>.{6})(?P<discard_1>.{4}).*", umi_pattern2: "it's" }));
+  const file = lines.find((l) => l.startsWith('cat > nfcore_extra_params.yaml'));
+  assert.deepEqual(file.split('\n').slice(1, -1), ['with_umi: true', "umitools_extract_method: 'regex'", "umitools_bc_pattern: '^(?P<umi_1>.{6})(?P<discard_1>.{4}).*'", "umitools_bc_pattern2: 'it''s'"]);
+  assert.ok(lines.includes("lab-rnaseq map --dry-run --genome hg38 --extra-params nfcore_extra_params.yaml"));
+  assert.ok(lines.includes("lab-rnaseq map --genome hg38 --extra-params nfcore_extra_params.yaml"));
+  assert.ok(lines.indexOf(file) < lines.findIndex((l) => l.startsWith('lab-rnaseq map')), 'the file is written before map');
+  const set = lines.filter((l) => l.startsWith('lab-rnaseq config set input.'));
+  assert.deepEqual(set, ['lab-rnaseq config set input.umi true', 'lab-rnaseq config set input.umi_extract_method regex',
+    "lab-rnaseq config set input.umi_bc_pattern '^(?P<umi_1>.{6})(?P<discard_1>.{4}).*'", "lab-rnaseq config set input.umi_bc_pattern2 'it'\\''s'"]);
+  assert.ok(lines.indexOf(set[0]) > lines.findIndex((l) => l.startsWith('lab-rnaseq setup')) && lines.indexOf(set[0]) < lines.indexOf('lab-rnaseq check'));
+  assert.equal(cfgKeys['input.umi'], 'boolean'); assert.equal(cfgKeys['input.umi_bc_pattern'], 'string');
+  // the file really is what the heredoc writes (bash), and parses as YAML when python3 has it
+  const dir = mkdtempSync(path.join(tmpdir(), 'umi-'));
+  assert.equal(spawnSync('bash', ['-c', file], { cwd: dir }).status, 0);
+  const yml = readFileSync(path.join(dir, 'nfcore_extra_params.yaml'), 'utf8');
+  assert.equal(yml, file.split('\n').slice(1, -1).join('\n') + '\n');
+  const py = spawnSync('python3', ['-c', 'import sys,yaml,json;print(json.dumps(yaml.safe_load(sys.stdin)))'], { input: yml, encoding: 'utf8' });
+  if (py.status === 0) assert.deepEqual(JSON.parse(py.stdout), { with_umi: true, umitools_extract_method: 'regex', umitools_bc_pattern: '^(?P<umi_1>.{6})(?P<discard_1>.{4}).*', umitools_bc_pattern2: "it's" });
+  for (const input of ['nfcore', 'matrix']) assert.ok(!cmdLines(build({ input, umi: true, umi_pattern: 'NNNNNN' })).some((l) => /input\.umi|extra-params|cat >/.test(l)), input);
+  allValid(build({ ...base, umi: true, umi_pattern: 'NNNNNN', dry_run: true }));
+  assert.equal(optionOf(findSub('map'), '--extra-params').action, 'store');
+  assert.ok(!lines.some((l) => B.shellWords(l).some((w) => !w.quoted && /[;$`]/.test(w.v))));
+});
+
+test("3' mRNA-seq: QuantSeq parameters for map, input.library_type for FASTQ and nf-core input, a note for auto strandedness", () => {
+  const base = { input: 'fastq', exp: '/e', fastq_dir: '/f', three_prime: true };
+  const lines = cmdLines(build(base));
+  const file = lines.find((l) => l.startsWith('cat > nfcore_extra_params.yaml'));
+  assert.deepEqual(file.split('\n').slice(1, -1), ['extra_star_align_args: "--outFilterMismatchNoverLmax 0.1 --clip3pAdapterSeq AAAAAAAA"', 'extra_salmon_quant_args: "--noLengthCorrection"']);
+  assert.ok(lines.includes('lab-rnaseq map --genome hg38 --extra-params nfcore_extra_params.yaml'));
+  assert.ok(lines.includes('lab-rnaseq config set input.library_type three_prime'));
+  assert.match(text(base), /# 3' mRNA-seq: set Strandedness explicitly \(forward for QuantSeq FWD\) rather than auto\./);
+  assert.ok(!/# 3' mRNA-seq/.test(text({ ...base, strandedness: 'forward' })));
+  // with UMIs both go into the one file; the UMI settings come first
+  const both = cmdLines(build({ ...base, umi: true, umi_pattern: 'NNNNNN' })).find((l) => l.startsWith('cat > nfcore_extra_params.yaml')).split('\n');
+  assert.equal(both[1], 'with_umi: true'); assert.equal(both.length, 7, 'cat line, three UMI lines, two QuantSeq lines, delimiter');
+  // nf-core input: no mapping here, only the analysis setting; count matrix: nothing
+  assert.deepEqual(cfgOf({ three_prime: true }), ['lab-rnaseq config set input.library_type three_prime']);
+  assert.deepEqual(cfgOf({ three_prime: true }, { input: 'matrix' }), []);
+  assert.ok(!cmdLines(build({ input: 'nfcore', three_prime: true })).some((l) => /extra-params|cat >/.test(l)));
+  assert.equal(cfgKeys['input.library_type'], 'string');
+  allValid(build(base));
+});
+
+test('spike-in: spikein.enabled, --spikein-results on expression and check, a size factor file instead, drop from testing', () => {
+  for (const input of ['nfcore', 'fastq']) {
+    assert.ok(!cmdLines(build({ input })).some((l) => /spike/.test(l)));
+    const none = cmdLines(build({ input, spikein: true }));
+    assert.ok(none.includes('lab-rnaseq config set spikein.enabled true'), input);
+    assert.ok(none.includes("lab-rnaseq check --spikein-results /path/to/nfcore_rnaseq_spikein"), 'placeholder when empty');
+    const got = cmdLines(build({ input, spikein: true, spikein_results: '/s/dm6 out', spikein_drop: true }));
+    assert.ok(got.includes("lab-rnaseq expression --dry-run --spikein-results '/s/dm6 out'") && got.includes("lab-rnaseq expression --spikein-results '/s/dm6 out'"), input);
+    assert.ok(got.includes("lab-rnaseq check --spikein-results '/s/dm6 out'"));
+    assert.deepEqual(got.filter((l) => l.includes('config set spikein')), ['lab-rnaseq config set spikein.enabled true', 'lab-rnaseq config set spikein.drop_from_testing true']);
+    const sf = cmdLines(build({ input, spikein: true, spikein_results: '/s', spikein_sf: '/s/sf.tsv' }));
+    assert.ok(sf.includes("lab-rnaseq config set spikein.size_factor_file '/s/sf.tsv'") && !sf.some((l) => l.includes('--spikein-results')), 'a size factor file replaces the second run');
+    assert.ok(!cmdLines(build({ input, spikein_results: '/s', spikein_drop: true })).some((l) => /spike/.test(l)), 'results folder without the box: nothing');
+    allValid(build({ input, spikein: true, spikein_results: '/s', spikein_drop: true, dry_run: true }));
+    allValid(build({ input, spikein: true, spikein_sf: '/s/x', isoforms: true }));
+  }
+  // count matrix: only the size factor file applies, and the page says so
+  const mx = cmdLines(build({ input: 'matrix', spikein: true, spikein_results: '/s' }));
+  assert.ok(mx.includes('lab-rnaseq config set spikein.enabled true') && !mx.some((l) => l.includes('--spikein-results')));
+  assert.match(text({ input: 'matrix', spikein: true }), /# A count matrix has no second nf-core run/);
+  assert.ok(!/# A count matrix has no second/.test(text({ input: 'matrix', spikein: true, spikein_sf: '/s/x' })));
+  assert.ok(cmdLines(build({ input: 'matrix', spikein: true, spikein_sf: '/s/x' })).includes("lab-rnaseq config set spikein.size_factor_file '/s/x'"));
+  for (const k of ['spikein.enabled', 'spikein.size_factor_file', 'spikein.drop_from_testing']) assert.ok(k in cfgKeys, k);
+  assert.ok(optionOf(findSub('expression'), '--spikein-results') && optionOf(findSub('check'), '--spikein-results'));
+});
+
+test('Plasmidsaurus BAMs (count matrix): check and expression take the manifest; run does not; count suffix as a setting', () => {
+  const base = { input: 'matrix', exp: '/e', matrix: '/e/c.tsv', metadata: '/e/m.csv' };
+  const lines = cmdLines(build({ ...base, bam_manifest: '/e/bams.csv', bam_fasta: '/g/genome.fa', vendor_qc: '/e/vendor qc', count_suffix: '_count', run_name: 'ps' }));
+  const bam = " --bam-manifest '/e/bams.csv' --reference-fasta '/g/genome.fa' --vendor-qc-dir '/e/vendor qc'";
+  assert.ok(lines.includes("lab-rnaseq check --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv'" + bam));
+  assert.ok(lines.includes("lab-rnaseq expression --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv'" + bam + " --run-name 'ps'"));
+  assert.ok(lines.includes("lab-rnaseq run --dry-run --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv' --organism human --name 'ps'"), 'run still creates the project');
+  assert.ok(!lines.some((l) => l.startsWith('lab-rnaseq run --project-dir')), 'the real run is expression');
+  assert.ok(lines.includes("lab-rnaseq config set input.count_suffix '_count'"));
+  assert.ok(lines.indexOf("lab-rnaseq config set input.count_suffix '_count'") < lines.findIndex((l) => l.startsWith('lab-rnaseq check')));
+  allValid(build({ ...base, bam_manifest: '/b.csv', bam_fasta: '/g.fa', vendor_qc: '/v', count_suffix: '_count', run_name: 'ps' }));
+  // the manifest alone: no FASTA or vendor flags
+  assert.ok(cmdLines(build({ ...base, bam_manifest: '/b.csv' })).includes("lab-rnaseq expression --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv' --bam-manifest '/b.csv'"));
+  // without a manifest: run, as before, and the fasta / vendor folder alone write nothing
+  const no = cmdLines(build({ ...base, bam_fasta: '/g.fa', vendor_qc: '/v' }));
+  assert.ok(no.includes("lab-rnaseq run --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv' --organism human") && !no.some((l) => /bam-manifest|reference-fasta|vendor-qc|expression/.test(l)));
+  // other inputs ignore the manifest
+  assert.ok(!cmdLines(build({ input: 'nfcore', bam_manifest: '/b.csv' })).some((l) => l.includes('bam-manifest')));
+  // a dry run only: run --dry-run and check, nothing submitted
+  const dry = cmdLines(build({ ...base, bam_manifest: '/b.csv', dry_run: true }));
+  assert.ok(dry.some((l) => l.startsWith('lab-rnaseq check')) && !dry.some((l) => l.startsWith('lab-rnaseq expression')));
+  assert.ok(cfgKeys['input.count_suffix'] === 'string');
+});
+
+test('more settings: written only when set or changed, with schema keys, types and the right gating', () => {
+  assert.deepEqual(cfgOf({}), []);
+  const all = {
+    run_samples: 'contrasts', single_replicate_method: 'lfc_only', sex_check_off: true, pca_color: 'batch', rmats_fdr: '0.01', rmats_dpsi: '0.2', rmats_min_reads: '20',
+    spliceimpact_species: 'mouse', ipa_reference: '/r/ipa.RData', gs_min: '10', gs_max: '300', gs_custom_min: '3', compare_auto_pairs: 'same_reference', compare_after_off: true
+  };
+  const lines = cfgOf(all, { input: 'nfcore', isoforms: true });
+  assert.deepEqual(lines, [
+    'lab-rnaseq config set analysis.single_replicate_method lfc_only', 'lab-rnaseq config set analysis.sex_check false', "lab-rnaseq config set analysis.pca_color_column 'batch'",
+    'lab-rnaseq config set analysis.rmats_fdr_threshold 0.01', 'lab-rnaseq config set analysis.rmats_abs_dpsi_threshold 0.2', 'lab-rnaseq config set analysis.rmats_min_reads 20',
+    'lab-rnaseq config set analysis.spliceimpact_species mouse', "lab-rnaseq config set analysis.ipa_reference '/r/ipa.RData'",
+    'lab-rnaseq config set genesets.min_size 10', 'lab-rnaseq config set genesets.max_size 300', 'lab-rnaseq config set genesets.custom_min_size 3',
+    'lab-rnaseq config set compare.auto_pairs same_reference', 'lab-rnaseq config set compare.run_after_analyze false'
+  ]);
+  for (const l of lines) checkCfg(l);
+  // --run-samples is a flag of expression for FASTQ / nf-core input, a config setting for the count matrix (run has no such flag)
+  for (const input of ['fastq', 'nfcore']) {
+    const c = cmdLines(build({ input, run_samples: 'contrasts' }));
+    assert.ok(c.includes('lab-rnaseq expression --dry-run --run-samples contrasts') && c.includes('lab-rnaseq expression --run-samples contrasts'), input);
+    assert.ok(!c.some((l) => l.includes('analysis.run_samples')));
+  }
+  const mx = cmdLines(build({ input: 'matrix', run_samples: 'all' }));
+  assert.ok(mx.includes('lab-rnaseq config set analysis.run_samples all') && !mx.some((l) => l.includes('--run-samples')));
+  const rs = optionOf(findSub('expression'), '--run-samples');
+  assert.deepEqual(B.allFields(spec).find((f) => f.id === 'run_samples').options, rs.choices);
+  // thresholds equal to the pipeline defaults, and invalid ones, write nothing
+  assert.deepEqual(cfgOf({ rmats_fdr: '0.05', rmats_dpsi: '0.10', rmats_min_reads: '10', gs_min: '15', gs_max: '500', gs_custom_min: '5' }, { input: 'nfcore', isoforms: true }), []);
+  assert.deepEqual(cfgOf({ rmats_fdr: '2', rmats_dpsi: 'x', gs_min: '1.5', gs_max: '-3', gs_custom_min: 'abc' }, { input: 'nfcore', isoforms: true }), []);
+  // module settings need their module; none for a count matrix
+  const noMods = cfgOf({ rmats_fdr: '0.01', spliceimpact_species: 'mouse', ipa_reference: '/r' }, { input: 'nfcore' });
+  assert.deepEqual(noMods, [], 'isoforms off');
+  assert.deepEqual(cfgOf({ rmats_fdr: '0.01', rmats_dpsi: '0.2', rmats_min_reads: '5', spliceimpact_species: 'mouse', ipa_reference: '/r' }, { input: 'nfcore', isoforms: true, rmats: false, ipa: false }), []);
+  assert.deepEqual(cfgOf({ spliceimpact_species: 'mouse' }, { input: 'nfcore', isoforms: true, rmats: false }), [], 'SpliceImpactR needs rMATS');
+  assert.deepEqual(cfgOf({ rmats_fdr: '0.01', ipa_reference: '/r' }, { input: 'matrix', isoforms: true }), []);
+  // the settings that are not about isoforms are written for a count matrix too
+  assert.deepEqual(cfgOf({ single_replicate_method: 'gfold', gs_max: '400', compare_auto_pairs: 'all', pca_color: 'sex', sex_check_off: true, compare_after_off: true }, { input: 'matrix' }).length, 6);
+  // the selects offer what the schema accepts
+  const f = (id) => B.allFields(spec).find((x) => x.id === id);
+  assert.deepEqual(f('single_replicate_method').options.filter(Boolean), ['gfold', 'lfc_only']);
+  assert.deepEqual(f('compare_auto_pairs').options.filter(Boolean), ['none', 'same_reference', 'all']);
+  assert.deepEqual(f('spliceimpact_species').options.filter(Boolean), ['human', 'mouse']);
+  for (const [id, key] of [['gs_min', 'genesets.min_size'], ['gs_max', 'genesets.max_size'], ['gs_custom_min', 'genesets.custom_min_size']]) assert.equal(cfgKeys[key], 'integer', id);
+  assert.equal(f('gs_min').default, '15'); assert.equal(f('gs_max').default, '500'); assert.equal(f('gs_custom_min').default, '5'); assert.equal(f('rmats_min_reads').default, '10');
+});
+
+test('count matrix: group order, run name and reference preset; a check step before the run', () => {
+  const base = { input: 'matrix', exp: '/e', matrix: '/e/c.tsv', metadata: '/e/m.csv', organism: 'mouse' };
+  const lines = cmdLines(build({ ...base, group_order: 'WT, KO-1', run_name: 'my run', matrix_preset: 'mm39' }));
+  assert.ok(lines.includes("lab-rnaseq run --dry-run --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv' --organism mouse --name 'my run'"));
+  assert.ok(lines.includes("lab-rnaseq run --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv' --organism mouse --name 'my run'"));
+  assert.ok(lines.includes('lab-rnaseq config set figures.group_order WT,KO_1'), 'group names as setup writes them');
+  assert.ok(lines.includes('lab-rnaseq config set references.reference_preset mm39'));
+  assert.ok(lines.indexOf('lab-rnaseq config set references.reference_preset mm39') > lines.findIndex((l) => l.startsWith('lab-rnaseq run --dry-run')), 'after run has created the project');
+  const chk = lines.findIndex((l) => l.startsWith('lab-rnaseq check'));
+  assert.ok(chk > lines.indexOf('lab-rnaseq config set references.reference_preset mm39') && chk < lines.findIndex((l) => l.startsWith('lab-rnaseq run --project-dir')));
+  assert.equal(lines[chk], "lab-rnaseq check --project-dir analysis --count-matrix '/e/c.tsv' --metadata '/e/m.csv'");
+  allValid(build({ ...base, group_order: 'A,B', run_name: 'r', matrix_preset: 'mm39' }));
+  // metadata written here: check reads it too
+  const rows = [['A_1', 'A'], ['A_2', 'A'], ['B_1', 'B'], ['B_2', 'B']].map(([sample, group]) => ({ ...B.blankRow(), sample, group, replicate: sample.slice(-1) }));
+  assert.ok(cmdLines(build({ ...base, samples: rows })).includes("lab-rnaseq check --project-dir analysis --count-matrix '/e/c.tsv' --metadata analysis/inputs/metadata.csv"));
+  // nothing set: no preset, group order, name
+  const plain = cmdLines(build(base));
+  assert.ok(!plain.some((l) => /preset|group_order|--name/.test(l)));
+  assert.match(text({ ...base, matrix_preset: 'hg38' }), /# Reference preset hg38 is a human genome but Organism is mouse/);
+  assert.ok(!/# Reference preset/.test(text({ ...base, matrix_preset: 'mm39' })));
+  // other inputs: a preset the select does not offer is ignored, and setup keeps its own preset logic
+  assert.ok(!cmdLines(build({ input: 'nfcore', matrix_preset: 'mm39', organism: 'mouse' })).some((l) => l.includes('references.reference_preset')));
+  // dry run only: the check stays, the real run goes
+  const dry = cmdLines(build({ ...base, dry_run: true }));
+  assert.ok(dry.some((l) => l.startsWith('lab-rnaseq check')) && !dry.some((l) => l.startsWith('lab-rnaseq run --project-dir')));
+  assert.equal(cfgKeys['references.reference_preset'], 'string'); assert.equal(cfgKeys['figures.group_order'], 'array');
+  assert.ok(optionOf(findSub('run'), '--name'));
+  // run name and group order are Advanced fields for every input now
+  for (const id of ['run_name', 'group_order']) assert.ok(!(B.allFields(spec).find((f) => f.id === id).when || []).length, id);
+});
+
+test('after the run: each command is written only when asked, for the inputs it works with, after the report', () => {
+  const base = { input: 'nfcore' };
+  const tail = (o, b = base) => { const l = cmdLines(build({ ...b, ...o })); return l.slice(l.indexOf('cd analysis') < 0 ? l.length : l.indexOf('cd analysis')); };
+  assert.ok(!cmdLines(build(base)).includes('cd analysis'), 'nothing asked: no step');
+  assert.deepEqual(tail({ fu_compare: true }), ['cd analysis', "lab-rnaseq compare --analyze-run 'results/RUN_NAME'"]);
+  assert.match(text({ ...base, fu_compare: true }), /# compare and compare-gsea name the run folder: replace RUN_NAME/);
+  assert.deepEqual(tail({ fu_compare: true, run_name: 'r1' }), ['cd analysis', "lab-rnaseq compare --analyze-run 'results/r1'"]);
+  assert.ok(!/# compare and compare-gsea/.test(text({ ...base, fu_compare: true, run_name: 'r1' })));
+  assert.deepEqual(tail({ fu_gsea: true, run_name: 'r 1' }), ['cd analysis', "lab-rnaseq compare-gsea --analyze-run 'results/r 1'"]);
+  assert.deepEqual(tail({ fu_gsea: true, fu_gsea_set: 'C2_CGP', fu_compare: true, run_name: 'r' }), ['cd analysis', "lab-rnaseq compare --analyze-run 'results/r'", "lab-rnaseq compare-gsea --analyze-run 'results/r' --gsea-set C2_CGP"]);
+  assert.deepEqual(tail({ fu_gsea_set: 'all' }), [], 'the collection alone writes nothing');
+  assert.deepEqual(tail({ fu_tracks: true }), ['cd analysis', 'lab-rnaseq tracks --dry-run', 'lab-rnaseq tracks']);
+  assert.deepEqual(tail({ fu_tracks: true, run_name: 'r1' }), ['cd analysis', "lab-rnaseq tracks --dry-run --analyze-run 'r1'", "lab-rnaseq tracks --analyze-run 'r1'"]);
+  assert.deepEqual(tail({ fu_effects: true }), ['cd analysis', 'lab-rnaseq effects']);
+  assert.deepEqual(tail({ fu_effects: true, fu_effects_file: '/x/eff.yaml', run_name: 'r1' }), ['cd analysis', "lab-rnaseq effects --run 'r1' --effects '/x/eff.yaml'"]);
+  assert.match(text({ ...base, fu_effects: true }), /# effects reads an effects YAML/);
+  assert.deepEqual(tail({ fu_effects_file: '/x' }), []);
+  assert.deepEqual(tail({ fu_figures: true }), ['cd analysis', 'lab-rnaseq figures']);
+  assert.deepEqual(tail({ fu_figures: true, fu_fig_style: 'slide', fu_fig_family: 'deseq2, enrichment', run_name: 'r1' }), ['cd analysis', "lab-rnaseq figures --run 'r1' --style slide --family deseq2,enrichment"]);
+  assert.deepEqual(tail({ fu_fig_style: 'slide', fu_fig_family: 'deseq2' }), []);
+  // region counts and ratios
+  for (const r of ['intron', 'exon', 'genebody']) assert.deepEqual(tail({ fu_region: r }), ['cd analysis', `lab-rnaseq region-counts --region ${r}`]);
+  assert.match(text({ ...base, fu_region: 'intron' }), /# When the Slurm job has finished, count this table for the expression analysis: lab-rnaseq expression --count-matrix counts\/<region>\/<region>_counts\.tsv/);
+  assert.deepEqual(tail({ fu_region: 'splicing' }), ['cd analysis', 'lab-rnaseq region-counts --region splice-sites']);
+  assert.deepEqual(tail({ fu_region: 'readthrough' }), ['cd analysis', 'lab-rnaseq region-counts --region downstream']);
+  assert.match(text({ ...base, fu_region: 'splicing' }), /# lab-rnaseq region-ratio --kind splicing\n/);
+  assert.match(text({ ...base, fu_region: 'readthrough', fu_ratio_background: 'time=t0', fu_ratio_match: 'drug,drb,rep' }), /# lab-rnaseq region-ratio --kind readthrough --background 'time=t0' --match 'drug,drb,rep'\n/);
+  assert.match(text({ ...base, fu_region: 'splicing', fu_ratio_match: 'rep' }), /# lab-rnaseq region-ratio --kind splicing\n/, 'a match without a background writes nothing');
+  assert.ok(!/region-ratio/.test(text({ ...base, fu_region: 'intron', fu_ratio_background: 'time=t0' })));
+  // both inputs where it applies; tracks and region counts need BAMs
+  for (const input of ['fastq', 'nfcore', 'matrix']) {
+    const t = tail({ fu_compare: true, fu_gsea: true, fu_effects: true, fu_figures: true, run_name: 'r' }, { input });
+    assert.deepEqual(t, ['cd analysis', "lab-rnaseq compare --analyze-run 'results/r'", "lab-rnaseq compare-gsea --analyze-run 'results/r'", "lab-rnaseq effects --run 'r'", "lab-rnaseq figures --run 'r'"], input);
+  }
+  assert.deepEqual(tail({ fu_tracks: true, fu_region: 'intron' }, { input: 'matrix' }), [], 'a count matrix has no BAMs');
+  assert.equal(B.normalize(spec, { input: 'matrix', fu_tracks: true, fu_region: 'exon' }).fu_region, '');
+  assert.equal(B.normalize(spec, { input: 'matrix', fu_tracks: true }).fu_tracks, false);
+  assert.equal(B.normalize(spec, { input: 'fastq', fu_tracks: true, fu_region: 'exon' }).fu_region, 'exon');
+  // after the report, not in a dry run
+  const full = cmdLines(build({ ...base, fu_compare: true, run_name: 'r' }));
+  assert.ok(full.indexOf('lab-rnaseq report') < full.indexOf('cd analysis'));
+  assert.ok(!cmdLines(build({ ...base, fu_compare: true, dry_run: true })).includes('cd analysis'));
+  assert.ok(!cmdLines(build({ input: 'fastq', fu_figures: true, dry_run: true })).some((l) => l.includes('figures')));
+  // every flag is real; every command (and commented command) is valid, for every input and a dry run
+  for (const input of ['fastq', 'nfcore', 'matrix']) for (const fu_region of ['', 'intron', 'splicing', 'readthrough']) {
+    allValid(build({ input, fu_compare: true, fu_gsea: true, fu_gsea_set: 'all', fu_tracks: true, fu_effects: true, fu_effects_file: '/e.yaml', fu_figures: true,
+      fu_fig_style: 'paper', fu_fig_family: 'rmats,apa', fu_region, fu_ratio_background: 'time=t0', fu_ratio_match: 'drug,rep', run_name: 'r' }));
+  }
+  const gs = optionOf(findSub('compare-gsea'), '--gsea-set').help;
+  for (const o of B.allFields(spec).find((f) => f.id === 'fu_gsea_set').options.filter(Boolean)) assert.ok(gs.includes(o), `--gsea-set ${o}`);
+  const fam = optionOf(findSub('figures'), '--family').help;
+  for (const o of B.allFields(spec).find((f) => f.id === 'fu_fig_family').hint.match(/(?<=: )[a-z_, ]+(?=\.)/)[0].split(', ')) assert.ok(fam.includes(o), `--family ${o}`);
+  const fs = optionOf(findSub('figures'), '--style');
+  assert.ok(fs.help.includes('paper_single') && fs.help.includes('slide'));
+  assert.deepEqual(optionOf(findSub('region-counts'), '--region').choices, ['intron', 'exon', 'genebody', 'splice-sites', 'downstream']);
+  assert.deepEqual(optionOf(findSub('region-ratio'), '--kind').choices, ['readthrough', 'splicing']);
+});
+
+test('new controls: with nothing set the output is unchanged, every field survives the URL hash, user text stays one quoted word', () => {
+  const unset = { umi: false, umi_method: 'string', umi_pattern: '  ', three_prime: false, spikein: false, spikein_results: '/s', spikein_sf: '', spikein_drop: false, bam_manifest: '', bam_fasta: '/g', vendor_qc: '/v',
+    count_suffix: '', sample_regex: '', matrix_preset: '', run_samples: '', single_replicate_method: '', sex_check_off: false, pca_color: '', rmats_fdr: '0.050', rmats_dpsi: '0.1', rmats_min_reads: '10',
+    spliceimpact_species: '', ipa_reference: '', gs_min: '15', gs_max: '500', gs_custom_min: '5', compare_auto_pairs: '', compare_after_off: false,
+    fu_compare: false, fu_gsea: false, fu_gsea_set: 'all', fu_tracks: false, fu_effects: false, fu_effects_file: '/x', fu_figures: false, fu_fig_style: 'paper', fu_fig_family: 'rmats', fu_region: '', fu_ratio_background: 'a=b' };
+  for (const input of ['fastq', 'nfcore', 'matrix']) {
+    const base = { input, isoforms: true, design: true, style: 'paper', account: 'a', email: 'e@x.org' };
+    assert.equal(text({ ...base, ...unset }), text(base), input);
+  }
+  const st = { input: 'fastq', umi: true, umi_method: 'regex', umi_pattern: 'N{6}', three_prime: true, spikein: true, spikein_sf: '/s', sample_regex: '^(.+)_R1', run_samples: 'contrasts', rmats_fdr: '0.01', gs_max: '300',
+    fu_compare: true, fu_gsea_set: 'C6', fu_gsea: true, fu_fig_family: 'deseq2', fu_figures: true, fu_region: 'readthrough', fu_ratio_background: 'time=t0', isoforms: true, compare_auto_pairs: 'all' };
+  const back = B.fromHash(spec, '#' + B.toHash(spec, st));
+  assert.equal(text(back), text(st));
+  assert.deepEqual(back.fu_region, 'readthrough');
+  const evil = "x'; touch /tmp/pwn; '$(id)";
+  const res = build({ input: 'fastq', umi: true, umi_pattern: evil, spikein: true, spikein_results: evil, spikein_drop: true, sample_regex: evil, pca_color: evil, ipa_reference: evil, isoforms: true, fu_effects: true,
+    fu_effects_file: evil, fu_region: 'splicing', fu_ratio_background: evil, fu_ratio_match: evil, run_name: evil, fu_figures: true, fu_fig_family: evil, fu_gsea: true });
+  for (const l of cmdLines(res)) {
+    if (l.startsWith('cat >')) continue;
+    assert.ok(B.shellWords(l).every((w) => w.quoted || !/[;$`]/.test(w.v)), l);
+  }
+  for (const c of comments(res)) if (c.startsWith('lab-rnaseq region-ratio')) assert.ok(B.shellWords(c).every((w) => w.quoted || !/[;$`]/.test(w.v)), c);
+  assert.ok(cmdLines(res).find((l) => l.startsWith('cat >')).includes("umitools_bc_pattern: 'x''; touch /tmp/pwn; ''$(id)'"));
+  allValid(res);
+});
+
+test('every new field is documented in the spec: label, and a hint where the CLI needs explaining', () => {
+  const ids = ['spikein', 'spikein_results', 'spikein_sf', 'spikein_drop', 'umi', 'umi_method', 'umi_pattern', 'umi_pattern2', 'three_prime', 'bam_manifest', 'bam_fasta', 'vendor_qc', 'count_suffix', 'sample_regex', 'matrix_preset',
+    'run_samples', 'single_replicate_method', 'sex_check_off', 'pca_color', 'rmats_fdr', 'rmats_dpsi', 'rmats_min_reads', 'spliceimpact_species', 'ipa_reference', 'gs_min', 'gs_max', 'gs_custom_min', 'compare_auto_pairs', 'compare_after_off',
+    'fu_compare', 'fu_gsea', 'fu_gsea_set', 'fu_tracks', 'fu_effects', 'fu_effects_file', 'fu_figures', 'fu_fig_style', 'fu_fig_family', 'fu_region', 'fu_ratio_background', 'fu_ratio_match'];
+  const fields = B.allFields(spec), seen = new Set();
+  for (const f of fields) { assert.ok(!seen.has(f.id), `duplicate id ${f.id}`); seen.add(f.id); }
+  for (const id of ids) { const f = fields.find((x) => x.id === id); assert.ok(f && f.label.length > 5, id); }
+  const d = B.defaultState(spec);
+  for (const id of ids) { const v = d[id]; assert.ok(v === false || v === '' || ['string', '15', '500', '5', '10', '0.05', '0.1'].includes(v), `${id} default ${v}`); }
+  assert.equal(B.derive(spec, B.normalize(spec, {})).fu_any, false);
 });
