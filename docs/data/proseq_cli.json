@@ -542,7 +542,7 @@
       ]
     },
     "turnover": {
-      "help": "Half-life guesstimate from synthesis vs steady-state RNA levels",
+      "help": "Approximate half-life from synthesis vs steady-state RNA levels",
       "options": [
         {
           "flags": [
