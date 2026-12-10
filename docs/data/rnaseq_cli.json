@@ -358,7 +358,7 @@
           "dest": "name",
           "choices": null,
           "default": "",
-          "help": null,
+          "help": "project name in the config AND name of the run folder results/<name>/ (default: project = directory name, run named after the contrasts)",
           "required": false,
           "nargs": null,
           "action": "store"
@@ -2017,6 +2017,18 @@
           "choices": null,
           "default": null,
           "help": "Directory of vendor-supplied QC artifacts (e.g. Plasmidsaurus MultiQC HTML, mapping-stats CSVs) to carry through into the report",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--exclude-samples"
+          ],
+          "dest": "exclude_samples",
+          "choices": null,
+          "default": null,
+          "help": "leave these samples out of this run (comma-separated sample names; the sample QC flags in summary.html name candidates). Recorded in the run's metadata.effective.csv; inputs/metadata.csv is not edited. Adds to inputs/exclusions.csv",
           "required": false,
           "nargs": null,
           "action": "store"
