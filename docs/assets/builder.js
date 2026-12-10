@@ -62,6 +62,9 @@
       } else st[f.id] = f.type === 'textarea' ? multiLine(v, f.lineMax) : oneLine(v);
     });
     if (st.input === 'matrix') st.isoforms = false;
+    allFields(spec).forEach(function (f) {               // a field that cannot apply to this input (needs BAMs, ...) is left empty
+      if (f.disabledWhen && holds(f.disabledWhen, st)) st[f.id] = f.type === 'checkbox' ? false : (f.type === 'checkgroup' ? [] : '');
+    });
     Object.keys(spec.moduleRequires || {}).forEach(function (m) {
       if (!st[spec.moduleRequires[m]]) st[m] = false;
     });
@@ -610,6 +613,44 @@
     return { ok: true, rows: rows, comps: cleanComps(d.comparisons) };
   }
 
+  // RNA-seq page: the nf-core parameters `map --extra-params` reads (UMIs, 3' mRNA-seq), the spike-in and follow-up conditions,
+  // and the run folder the follow-up commands name
+  var QUANTSEQ_PARAMS = ['extra_star_align_args: "--outFilterMismatchNoverLmax 0.1 --clip3pAdapterSeq AAAAAAAA"', 'extra_salmon_quant_args: "--noLengthCorrection"'];
+  function yamlScalar(v) { return "'" + String(v).replace(/'/g, "''") + "'"; }
+  function deriveSpecial(st, d) {
+    var fastq = st.input === 'fastq', pat = oneLine(st.umi_pattern), pat2 = oneLine(st.umi_pattern2);
+    d.umi_on = !!(st.umi && fastq && pat);
+    d.extra_params_lines = [];
+    d.umi_pattern_notes = [];
+    d.three_prime_notes = [];
+    if (d.umi_on) {
+      d.extra_params_lines.push('with_umi: true', 'umitools_extract_method: ' + yamlScalar(st.umi_method || 'string'), 'umitools_bc_pattern: ' + yamlScalar(pat));
+      if (pat2) d.extra_params_lines.push('umitools_bc_pattern2: ' + yamlScalar(pat2));
+    }
+    if (st.umi && fastq && !pat) d.umi_pattern_notes.push('UMIs: give the UMI pattern from your kit\'s documentation. It has no default, and a wrong one silently corrupts the counts, so nothing is written until it is set.');
+    if (st.three_prime && fastq) {
+      d.extra_params_lines = d.extra_params_lines.concat(QUANTSEQ_PARAMS);
+      if (st.strandedness === 'auto') d.three_prime_notes.push('3\' mRNA-seq: set Strandedness explicitly (forward for QuantSeq FWD) rather than auto.');
+    }
+    d.extra_params_has = d.extra_params_lines.length > 0;
+    d.three_prime_on = !!(st.three_prime && st.input !== 'matrix');
+    var hasSf = !!oneLine(st.spikein_sf);
+    d.spike_res_on = !!(st.spikein && !hasSf && st.input !== 'matrix');
+    d.spike_sf_on = !!(st.spikein && hasSf);
+    d.plasmid = !!(st.input === 'matrix' && oneLine(st.bam_manifest));
+    var run = oneLine(st.run_name);
+    d.run_dir = 'results/' + (run || 'RUN_NAME');
+    d.fu_any = !!(st.fu_compare || st.fu_gsea || st.fu_tracks || st.fu_effects || st.fu_figures || st.fu_region);
+    d.fu_compare_notes = [];
+    d.fu_effects_notes = [];
+    if ((st.fu_compare || st.fu_gsea) && !run) d.fu_compare_notes.push('compare and compare-gsea name the run folder: replace RUN_NAME with the folder under analysis/results/ that the expression run made (lab-rnaseq status names it), or fill Run name under Advanced.');
+    if (st.fu_effects) d.fu_effects_notes.push('effects reads an effects YAML: inputs/effects_<run>.yaml, else compare.effects in the project config, else inputs/effects.yaml (see the lab-rnaseq README), unless you name one here.');
+    d.spikein_notes = st.spikein && st.input === 'matrix' && !hasSf ? ['A count matrix has no second nf-core run: give the spike-in size factor file, or the spike-in setting has nothing to normalise with.'] : [];
+    d.matrix_preset_notes = [];
+    var wantOrg = PRESET_OF[st.matrix_preset];
+    if (st.input === 'matrix' && wantOrg && wantOrg !== st.organism) d.matrix_preset_notes.push('Reference preset ' + st.matrix_preset + ' is a ' + wantOrg + ' genome but Organism is ' + st.organism + ': set Organism to ' + wantOrg + ', or pick another preset.');
+  }
+
   function derive(spec, st) {
     var d = {};
     var modules = (spec.moduleOrder || []).filter(function (m) { return st[m]; });
@@ -642,11 +683,12 @@
       }
       if (f.numeric) {                                    // a valid number in range: <id>_num; <id>_changed when not the default
         var t = String(st[f.id] || '').trim(), n = Number(t);
-        var ok = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t) && (f.min == null || n >= f.min) && (f.max == null || n <= f.max);
+        var ok = (f.integer ? /^\d+$/ : /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i).test(t) && (f.min == null || n >= f.min) && (f.max == null || n <= f.max);
         d[f.id + '_num'] = ok ? t : '';
         d[f.id + '_changed'] = ok && n !== Number(f.default);
       }
     });
+    if (fieldIds.indexOf('umi') >= 0) deriveSpecial(st, d);
     var overrides = {};
     (st.samples || []).forEach(function (r) { var k = r.key || r.sample; if (k && !overrides[k]) overrides[k] = r; });
     if ((spec.derived || []).indexOf('samplesheet') >= 0) {      // map page: the samplesheet written from the pasted names

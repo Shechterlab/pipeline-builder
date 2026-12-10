@@ -6,7 +6,8 @@
     "exp": "/path/to/experiment",
     "fastq_dir": "/path/to/fastqs",
     "matrix": "/path/to/counts.tsv",
-    "metadata": "/path/to/metadata.csv"
+    "metadata": "/path/to/metadata.csv",
+    "spikein_results": "/path/to/nfcore_rnaseq_spikein"
   },
   "samples": {
     "pipeline": "rnaseq",
@@ -52,10 +53,12 @@
         { "id": "nfcore", "type": "text", "label": "nf-core results path (optional)", "hint": "Leave empty when it is nfcore_rnaseq/ inside the experiment folder.", "when": ["input=nfcore"] },
         { "id": "matrix", "type": "text", "label": "Count matrix", "when": ["input=matrix"] },
         { "id": "metadata", "type": "text", "label": "Metadata CSV", "hint": "Needs sample and condition columns. Empty the table below to use your own file.", "when": ["input=matrix", "!meta_has"] },
-        { "id": "genome", "type": "select", "label": "Genome", "default": "hg38", "options": ["hg38", "mm10", "mm39", "hg38_dm6"], "hint": "mm39 (GRCm39) has to be staged in refgenie first: bash setup.sh --stage-references=mm39.", "when": ["input=fastq|nfcore"] },
+        { "id": "genome", "type": "select", "label": "Genome", "default": "hg38", "options": ["hg38", "mm10", "mm39", "hg38_dm6"], "hint": "hg38, mm10 (GRCm38) and hg38_dm6 are staged by bash setup.sh --stage-references; mm39 (GRCm39) is not, so stage it first: bash setup.sh --stage-references=mm39.", "when": ["input=fastq|nfcore"] },
         { "id": "organism", "type": "select", "label": "Organism", "default": "human", "options": ["human", "mouse", "drosophila", "rat", "zebrafish"], "when": [] },
+        { "id": "matrix_preset", "type": "select", "label": "Reference preset (optional)", "default": "", "options": ["", "hg38", "mm10", "mm39"], "optionLabels": { "": "from the organism (human hg38, mouse mm10)" }, "hint": "lab-rnaseq run has no reference-preset option, so a mouse matrix gets mm10; pick mm39 here and the page writes references.reference_preset after run creates the project.", "when": ["input=matrix"] },
         { "id": "strandedness", "type": "select", "label": "Strandedness", "default": "auto", "options": ["auto", "forward", "reverse", "unstranded"], "when": ["input=fastq"] },
         { "id": "single_end", "type": "checkbox", "label": "Single-end reads", "default": false, "when": ["input=fastq"] },
+        { "id": "sample_regex", "type": "text", "label": "Sample name regex (optional)", "hint": "Regex whose first group is the sample name, matched against each FASTQ file name, e.g. ^(.+?)_S[0-9]+_ . Empty: the sample name is the file name without its read and lane tokens.", "when": ["input=fastq"] },
         { "id": "account", "type": "text", "label": "Slurm account (optional)", "when": [] },
         { "id": "partition", "type": "text", "label": "Slurm partition (optional)", "when": ["input=fastq|nfcore"] },
         { "id": "email", "type": "text", "label": "Email (optional)", "hint": "Slurm job notifications.", "when": [] }
@@ -85,23 +88,86 @@
         { "id": "apa_leads", "type": "checkbox", "label": "One sample per group: APA leads (no test)", "default": false, "group": "isoforms", "requires": "apa", "when": ["isoforms"], "hint": "LABRAT psi per sample; genes past |dpsi| 0.1, no p-value." },
         { "id": "design", "type": "checkbox", "label": "Design step: read the contrasts as series and combinations", "default": false },
         { "id": "go", "type": "checkgroup", "label": "GO ontologies", "options": ["BP", "MF", "CC"], "default": ["BP"], "derived": "go_list" },
-        { "id": "collections", "type": "checkgroup", "label": "MSigDB collections", "options": ["H", "C2", "C5"], "default": ["H"], "derived": "collections_list" },
-        { "id": "fgsea", "type": "checkgroup", "label": "fgsea sets", "options": ["HALLMARK", "REACTOME"], "default": ["HALLMARK", "REACTOME"], "derived": "fgsea_list" },
+        { "id": "collections", "type": "checkgroup", "label": "MSigDB collections", "options": ["H", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"], "default": ["H"], "derived": "collections_list" },
+        { "id": "fgsea", "type": "checkgroup", "label": "fgsea sets", "options": ["HALLMARK", "REACTOME", "KEGG", "GO_BP", "GO_CC", "GO_MF", "C2_CP", "C3", "C6", "C7", "C8"], "default": ["HALLMARK", "REACTOME"], "derived": "fgsea_list" },
         { "id": "style", "type": "select", "label": "Figure style", "default": "", "options": ["", "paper", "paper_single", "grant", "slide"], "optionLabels": { "": "pipeline default" } }
+      ]
+    },
+    {
+      "id": "special",
+      "title": "Special data (optional)",
+      "collapsible": true,
+      "summary": "Spike-in normalisation, UMIs, 3' mRNA-seq, Plasmidsaurus BAMs. Unticked and empty fields change nothing.",
+      "fields": [
+        { "id": "spikein", "type": "checkbox", "label": "Spike-in normalisation", "default": false, "hint": "Size factors from the spike-in genome (spikein.enabled). Map the same FASTQs a second time against the spike-in genome (e.g. dm6) and give that nf-core results folder, or give a precomputed size factor file.", "when": [] },
+        { "id": "spikein_results", "type": "text", "label": "Spike-in nf-core results folder", "hint": "The second nf-core/rnaseq run, mapped against the spike-in genome. Empty: a placeholder path is written.", "when": ["spikein", "!spikein_sf", "input=fastq|nfcore"] },
+        { "id": "spikein_sf", "type": "text", "label": "Spike-in size factor file (instead of a second run)", "hint": "A precomputed size factor file (spikein.size_factor_file); a count matrix has no second run, so it needs this.", "when": ["spikein"] },
+        { "id": "spikein_drop", "type": "checkbox", "label": "Leave the spike-in genes out of the tests (spikein.drop_from_testing)", "default": false, "when": ["spikein"] },
+        { "id": "umi", "type": "checkbox", "label": "UMIs: de-duplicate with UMI-tools during mapping", "default": false, "when": ["input=fastq"] },
+        { "id": "umi_method", "type": "select", "label": "UMI extract method", "default": "string", "options": ["string", "regex"], "when": ["umi", "input=fastq"] },
+        { "id": "umi_pattern", "type": "text", "label": "UMI pattern (read 1)", "hint": "The umi_tools bc-pattern from your kit's documentation, e.g. NNNNNN for a 6 nt UMI at the start of read 1 (method string). There is no default and a wrong pattern silently corrupts the counts.", "when": ["umi", "input=fastq"] },
+        { "id": "umi_pattern2", "type": "text", "label": "UMI pattern, read 2 (optional)", "hint": "Only when the UMI is on read 2.", "when": ["umi", "input=fastq"] },
+        { "id": "three_prime", "type": "checkbox", "label": "3' mRNA-seq (Lexogen QuantSeq FWD style)", "default": false, "hint": "FASTQ input: adds the QuantSeq STAR and Salmon settings to the nf-core run. Both inputs: sets input.library_type to three_prime (internal-priming QC).", "when": ["input=fastq|nfcore"] },
+        { "id": "bam_manifest", "type": "text", "label": "Externally aligned BAMs (e.g. Plasmidsaurus): manifest CSV", "hint": "CSV with columns sample,bam_path,layout,strandedness. The counts stay the vendor's; the BAMs are used for the 3' internal-priming QC. Do not realign them.", "when": ["input=matrix"] },
+        { "id": "bam_fasta", "type": "text", "label": "Genome FASTA for the BAM QC", "when": ["input=matrix", "bam_manifest"] },
+        { "id": "vendor_qc", "type": "text", "label": "Vendor QC folder (optional)", "hint": "Their MultiQC HTML and stats CSVs, carried into the report.", "when": ["input=matrix", "bam_manifest"] },
+        { "id": "count_suffix", "type": "text", "label": "Count column suffix (optional)", "hint": "For a matrix with paired _cpm/_count columns (Plasmidsaurus): _count (input.count_suffix).", "when": ["input=matrix"] }
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "More settings (optional)",
+      "collapsible": true,
+      "summary": "Samples in the run, one-sample groups, the PCA colour, rMATS thresholds, gene-set sizes, cross-contrast comparison. Empty or unchanged fields change nothing.",
+      "fields": [
+        { "id": "run_samples", "type": "select", "label": "Samples the run analyses", "default": "", "options": ["", "all", "contrasts"], "optionLabels": { "": "pipeline default (all)", "all": "all samples of the metadata", "contrasts": "only the samples its contrasts compare" } },
+        { "id": "single_replicate_method", "type": "select", "label": "One sample per group: method", "default": "", "options": ["", "gfold", "lfc_only"], "optionLabels": { "": "pipeline default (gfold)", "gfold": "GFOLD leads", "lfc_only": "log2 fold change only" } },
+        { "id": "sex_check_off", "type": "checkbox", "label": "Switch off the sample sex check", "default": false, "hint": "analysis.sex_check false. The check compares XIST and Y-linked genes with a metadata sex column." },
+        { "id": "pca_color", "type": "text", "label": "PCA colour column (optional)", "hint": "A metadata column to colour the sample PCA by (analysis.pca_color_column)." },
+        { "id": "rmats_fdr", "type": "text", "numeric": true, "min": 0, "max": 1, "label": "rMATS FDR threshold", "hint": "Pipeline default 0.05; written only when changed.", "default": "0.05", "when": ["isoforms_on", "rmats"] },
+        { "id": "rmats_dpsi", "type": "text", "numeric": true, "min": 0, "max": 1, "label": "rMATS |dPSI| threshold", "hint": "Pipeline default 0.1; written only when changed.", "default": "0.1", "when": ["isoforms_on", "rmats"] },
+        { "id": "rmats_min_reads", "type": "text", "numeric": true, "min": 0, "label": "rMATS minimum reads per sample", "hint": "Inclusion plus skipping reads, in every sample of both groups. Pipeline default 10.", "default": "10", "when": ["isoforms_on", "rmats"] },
+        { "id": "spliceimpact_species", "type": "select", "label": "SpliceImpactR species", "default": "", "options": ["", "human", "mouse"], "optionLabels": { "": "from the organism" }, "when": ["isoforms_on", "spliceimpact"] },
+        { "id": "ipa_reference", "type": "text", "label": "Intronic polyA reference (optional)", "hint": "An APAlyzer reference .RData (analysis.ipa_reference). Empty: PolyA_DB v3 for hg19, hg38, mm9, mm10, else the GTF's intronic ends.", "when": ["isoforms_on", "ipa"] },
+        { "id": "gs_min", "type": "text", "numeric": true, "integer": true, "min": 0, "label": "Gene sets: smallest size", "hint": "Genes in the ranking per MSigDB set (genesets.min_size). Pipeline default 15.", "default": "15" },
+        { "id": "gs_max", "type": "text", "numeric": true, "integer": true, "min": 1, "label": "Gene sets: largest size", "hint": "genesets.max_size. Pipeline default 500.", "default": "500" },
+        { "id": "gs_custom_min", "type": "text", "numeric": true, "integer": true, "min": 0, "label": "Your gene sets: smallest size", "hint": "Genes of a set in your own GMT files that must be ranked (genesets.custom_min_size). Pipeline default 5.", "default": "5" },
+        { "id": "compare_auto_pairs", "type": "select", "label": "Contrast-vs-contrast comparisons after the run", "default": "", "options": ["", "none", "same_reference", "all"], "optionLabels": { "": "pipeline default (none)", "none": "none", "same_reference": "contrasts that share a reference", "all": "every pair of contrasts" }, "hint": "compare.auto_pairs." },
+        { "id": "compare_after_off", "type": "checkbox", "label": "Do not queue the compare wrap-up job after the run", "default": false, "hint": "compare.run_after_analyze false: compare stays a manual step (see After the run)." }
+      ]
+    },
+    {
+      "id": "followups",
+      "title": "After the run (optional)",
+      "collapsible": true,
+      "summary": "Commands for a finished run: compare, tracks, effects, redraw figures, nascent-RNA region counts. Written after the report.",
+      "fields": [
+        { "id": "fu_compare", "type": "checkbox", "label": "Compare the run's contrasts (compare)", "default": false, "hint": "LFC scatter, overlap, UpSet and the multicontrast heatmap, from the run folder." },
+        { "id": "fu_gsea", "type": "checkbox", "label": "Compare pathways across contrasts (compare-gsea)", "default": false },
+        { "id": "fu_gsea_set", "type": "select", "label": "Collection to compare", "default": "", "options": ["", "HALLMARK", "C2", "C2_CGP", "C2_CP_REACTOME", "C6", "all"], "optionLabels": { "": "pipeline default", "all": "all (every collection two or more contrasts have)" }, "when": ["fu_gsea"] },
+        { "id": "fu_tracks", "type": "checkbox", "label": "Genome tracks (deepTools and pyGenomeTracks)", "default": false, "disabledWhen": ["input=matrix"], "disabledReason": "Tracks need BAM files, which a count matrix does not have.", "hint": "Submits the tracks rendering for the run's mapped reads." },
+        { "id": "fu_effects", "type": "checkbox", "label": "Line the contrasts up as named effects (effects)", "default": false, "hint": "One gene table, effect-versus-effect figures and effects.xlsx." },
+        { "id": "fu_effects_file", "type": "text", "label": "Effects YAML (optional)", "hint": "Empty: inputs/effects_<run>.yaml, else compare.effects in the project config, else inputs/effects.yaml.", "when": ["fu_effects"] },
+        { "id": "fu_figures", "type": "checkbox", "label": "Redraw the figures (figures)", "default": false, "hint": "From the saved tables: no statistics, no Slurm. Then the reports are written again." },
+        { "id": "fu_fig_style", "type": "select", "label": "Redraw in this figure style", "default": "", "options": ["", "paper", "paper_single", "grant", "slide"], "optionLabels": { "": "the project's style" }, "when": ["fu_figures"] },
+        { "id": "fu_fig_family", "type": "text", "list": true, "label": "Only these figure families (optional)", "hint": "Comma-separated: global_qc, deseq2, edger, enrichment, rmats, cryptic, exon_intron, isoformswitch, spliceimpact, apa, isoform_enrichment, across_expression, across_gene_sets, across_splicing, design. Empty: all.", "safe": true, "when": ["fu_figures"] },
+        { "id": "fu_region", "type": "select", "label": "Nascent or chromatin RNA from the BAMs (region-counts)", "default": "", "options": ["", "intron", "exon", "genebody", "splicing", "readthrough"], "optionLabels": { "": "none", "intron": "intronic counts per gene", "exon": "exonic counts per gene", "genebody": "gene-body counts per gene", "splicing": "splicing efficiency per intron (region-counts, then region-ratio)", "readthrough": "readthrough per gene (region-counts, then region-ratio)" }, "disabledWhen": ["input=matrix"], "when": ["input=fastq|nfcore"], "hint": "Counts every sample's fragments from the nf-core BAMs in one Slurm job." },
+        { "id": "fu_ratio_background", "type": "text", "label": "Background samples for the ratio (optional)", "hint": "column=level, e.g. time=t0: each sample's matched background is subtracted from the reported ratios (region-ratio --background).", "when": ["fu_region=splicing|readthrough"] },
+        { "id": "fu_ratio_match", "type": "text", "label": "Match background samples on (optional)", "hint": "Metadata columns a sample shares with its background sample, comma-separated, e.g. drug,drb,rep (region-ratio --match).", "when": ["fu_region=splicing|readthrough", "fu_ratio_background"] }
       ]
     },
     {
       "id": "advanced",
       "title": "Advanced (optional)",
       "collapsible": true,
-      "summary": "Thresholds, your own gene sets, figure formats, group order, run name, a dry run only. Empty or unchanged fields change nothing.",
+      "summary": "Thresholds, your own gene sets, figure formats, group order, run name, report text, a dry run only. Empty or unchanged fields change nothing.",
       "fields": [
         { "id": "padj", "type": "text", "numeric": true, "min": 0, "max": 1, "label": "Adjusted p threshold", "hint": "Pipeline default 0.05; written only when changed.", "default": "0.05" },
         { "id": "log2fc", "type": "text", "numeric": true, "min": 0, "label": "log2 fold-change threshold", "hint": "Pipeline default 0.585 (1.5-fold); written only when changed.", "default": "0.585" },
         { "id": "gmt", "type": "text", "list": true, "label": "Custom gene sets (GMT files)", "hint": "One or more paths, comma-separated (no commas inside a path). Each is scored by fgsea in every comparison." },
         { "id": "formats", "type": "checkgroup", "label": "Figure formats", "options": ["pdf", "png"], "default": ["pdf", "png"], "derived": "formats_list" },
-        { "id": "group_order", "type": "text", "list": true, "label": "Group order", "hint": "Group names, comma-separated, to present first (e.g. CTRL,D2,D4). Written as lab-rnaseq setup writes group names: only letters, digits and _.", "safe": true, "when": ["input=fastq|nfcore"] },
-        { "id": "run_name", "type": "text", "label": "Run name", "hint": "Names the expression run; the isoforms step is told to add to it.", "when": ["input=fastq|nfcore"] },
+        { "id": "group_order", "type": "text", "list": true, "label": "Group order", "hint": "Group names, comma-separated, to present first (e.g. CTRL,D2,D4). Written as lab-rnaseq setup writes group names: only letters, digits and _. A count matrix: written as figures.group_order.", "safe": true },
+        { "id": "run_name", "type": "text", "label": "Run name", "hint": "Names the expression run (results/<name>); the isoforms step and the commands under After the run are told to use it. A count matrix: run --name, which also names the project." },
         { "id": "contrast_only", "type": "text", "list": true, "label": "Only these comparisons (isoform analyses)", "hint": "Contrast IDs, comma-separated; the isoform modules run for these only. With comparisons defined above, the page checks the IDs against them.", "suggest": "comp_ids", "when": ["input=fastq|nfcore", "isoforms_on"] },
         { "id": "report_title", "type": "text", "label": "Report title", "hint": "Shown at the top of the report; the pipeline's default is \"RNA-seq analysis report\"." },
         { "id": "report_analyst", "type": "text", "label": "Analyst name", "hint": "Printed in the report header." },
@@ -136,12 +202,18 @@
           { "words": ["cd", { "value": "exp" }] }
         ] },
         { "title": "write the nf-core samplesheet from the FASTQs", "lines": [
-          { "words": ["lab-rnaseq", "samplesheet", { "value": "fastq_dir" }, { "flag": "--strandedness", "value": "strandedness", "when": ["strandedness!=auto"] }, { "flag": "--single-end", "when": ["single_end"] }] },
+          { "words": ["lab-rnaseq", "samplesheet", { "value": "fastq_dir" }, { "flag": "--strandedness", "value": "strandedness", "when": ["strandedness!=auto"] }, { "flag": "--single-end", "when": ["single_end"] }, { "flag": "--sample-regex", "value": "sample_regex", "when": ["sample_regex"] }] },
           { "comment": "Check the sample names in samplesheet.csv are <group>_REP<n> (edit the sample column if not): setup drafts metadata and contrasts from them." }
         ] },
+        { "title": "extra nf-core parameters (UMIs, 3' mRNA-seq)", "when": ["extra_params_has"], "lines": [
+          { "comment": "map reads this file with --extra-params. It is read as nf-core/rnaseq parameters, after the project's input.umi settings." },
+          { "heredoc": { "target": ["nfcore_extra_params.yaml"], "body": "extra_params_lines" } }
+        ] },
         { "title": "map with nf-core/rnaseq (Slurm)", "lines": [
-          { "words": ["lab-rnaseq", "map", "--dry-run", { "flag": "--genome", "value": "genome" }, { "flag": "--account", "value": "account", "when": ["account"] }, { "flag": "--partition", "value": "partition", "when": ["partition"] }] },
-          { "words": ["lab-rnaseq", "map", { "flag": "--genome", "value": "genome" }, { "flag": "--account", "value": "account", "when": ["account"] }, { "flag": "--partition", "value": "partition", "when": ["partition"] }], "when": ["!dry_run"] },
+          { "notes": "umi_pattern_notes" },
+          { "notes": "three_prime_notes" },
+          { "words": ["lab-rnaseq", "map", "--dry-run", { "flag": "--genome", "value": "genome" }, { "flag": "--account", "value": "account", "when": ["account"] }, { "flag": "--partition", "value": "partition", "when": ["partition"] }, { "flag": "--extra-params", "text": "nfcore_extra_params.yaml", "when": ["extra_params_has"] }] },
+          { "words": ["lab-rnaseq", "map", { "flag": "--genome", "value": "genome" }, { "flag": "--account", "value": "account", "when": ["account"] }, { "flag": "--partition", "value": "partition", "when": ["partition"] }, { "flag": "--extra-params", "text": "nfcore_extra_params.yaml", "when": ["extra_params_has"] }], "when": ["!dry_run"] },
           { "comment": "Wait for the mapping job to finish before the next step.", "when": ["!dry_run"] },
           { "words": ["lab-rnaseq", "map", "--status", "--watch"], "when": ["!dry_run"] },
           { "comment": "Dry run only: nothing was submitted, so there are no mapped reads yet. Untick the dry run to get the steps that follow.", "when": ["dry_run"] }
@@ -180,15 +252,37 @@
           { "words": ["lab-rnaseq", "config", "set", "reporting.title", { "value": "report_title" }], "when": ["report_title"] },
           { "words": ["lab-rnaseq", "config", "set", "reporting.analyst", { "value": "report_analyst" }], "when": ["report_analyst"] },
           { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_allow_unreplicated", "true"], "when": ["isoforms_on", "rmats", "rmats_leads"] },
-          { "words": ["lab-rnaseq", "config", "set", "analysis.apa_allow_unreplicated", "true"], "when": ["isoforms_on", "apa", "apa_leads"] }
+          { "words": ["lab-rnaseq", "config", "set", "analysis.apa_allow_unreplicated", "true"], "when": ["isoforms_on", "apa", "apa_leads"] },
+          { "notes": "spikein_notes" },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.single_replicate_method", { "value": "single_replicate_method" }], "when": ["single_replicate_method"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.sex_check", "false"], "when": ["sex_check_off"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.pca_color_column", { "value": "pca_color" }], "when": ["pca_color"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_fdr_threshold", { "value": "rmats_fdr_num" }], "when": ["isoforms_on", "rmats", "rmats_fdr_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_abs_dpsi_threshold", { "value": "rmats_dpsi_num" }], "when": ["isoforms_on", "rmats", "rmats_dpsi_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_min_reads", { "value": "rmats_min_reads_num" }], "when": ["isoforms_on", "rmats", "rmats_min_reads_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.spliceimpact_species", { "value": "spliceimpact_species" }], "when": ["isoforms_on", "spliceimpact", "spliceimpact_species"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.ipa_reference", { "value": "ipa_reference" }], "when": ["isoforms_on", "ipa", "ipa_reference"] },
+          { "words": ["lab-rnaseq", "config", "set", "genesets.min_size", { "value": "gs_min_num" }], "when": ["gs_min_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "genesets.max_size", { "value": "gs_max_num" }], "when": ["gs_max_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "genesets.custom_min_size", { "value": "gs_custom_min_num" }], "when": ["gs_custom_min_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "compare.auto_pairs", { "value": "compare_auto_pairs" }], "when": ["compare_auto_pairs"] },
+          { "words": ["lab-rnaseq", "config", "set", "compare.run_after_analyze", "false"], "when": ["compare_after_off"] },
+          { "words": ["lab-rnaseq", "config", "set", "spikein.enabled", "true"], "when": ["spikein"] },
+          { "words": ["lab-rnaseq", "config", "set", "spikein.size_factor_file", { "value": "spikein_sf" }], "when": ["spike_sf_on"] },
+          { "words": ["lab-rnaseq", "config", "set", "spikein.drop_from_testing", "true"], "when": ["spikein", "spikein_drop"] },
+          { "words": ["lab-rnaseq", "config", "set", "input.umi", "true"], "when": ["umi_on"] },
+          { "words": ["lab-rnaseq", "config", "set", "input.umi_extract_method", { "value": "umi_method" }], "when": ["umi_on"] },
+          { "words": ["lab-rnaseq", "config", "set", "input.umi_bc_pattern", { "value": "umi_pattern" }], "when": ["umi_on"] },
+          { "words": ["lab-rnaseq", "config", "set", "input.umi_bc_pattern2", { "value": "umi_pattern2" }], "when": ["umi_on", "umi_pattern2"] },
+          { "words": ["lab-rnaseq", "config", "set", "input.library_type", "three_prime"], "when": ["three_prime_on"] }
         ] },
         { "title": "check the project", "lines": [
-          { "words": ["lab-rnaseq", "check"] }
+          { "words": ["lab-rnaseq", "check", { "flag": "--spikein-results", "value": "spikein_results", "when": ["spike_res_on"] }] }
         ] },
         { "title": "gene expression (dry run first, then submit)", "lines": [
           { "notes": "group_order_notes" },
-          { "words": ["lab-rnaseq", "expression", "--dry-run", { "flag": "--run-name", "value": "run_name" }, { "flag": "--group-order", "value": "group_order_list" }, { "flag": "--design", "when": ["design"] }] },
-          { "words": ["lab-rnaseq", "expression", { "flag": "--run-name", "value": "run_name" }, { "flag": "--group-order", "value": "group_order_list" }, { "flag": "--design", "when": ["design"] }], "when": ["!dry_run"] }
+          { "words": ["lab-rnaseq", "expression", "--dry-run", { "flag": "--run-name", "value": "run_name" }, { "flag": "--group-order", "value": "group_order_list" }, { "flag": "--design", "when": ["design"] }, { "flag": "--run-samples", "value": "run_samples", "when": ["run_samples"] }, { "flag": "--spikein-results", "value": "spikein_results", "when": ["spike_res_on"] }] },
+          { "words": ["lab-rnaseq", "expression", { "flag": "--run-name", "value": "run_name" }, { "flag": "--group-order", "value": "group_order_list" }, { "flag": "--design", "when": ["design"] }, { "flag": "--run-samples", "value": "run_samples", "when": ["run_samples"] }, { "flag": "--spikein-results", "value": "spikein_results", "when": ["spike_res_on"] }], "when": ["!dry_run"] }
         ] },
         { "title": "isoforms (adds to the expression run)", "when": ["isoforms_on"], "lines": [
           { "notes": "contrast_only_notes" },
@@ -202,6 +296,13 @@
         { "title": "if something stops (leave these commented until needed)", "when": ["!dry_run"], "lines": [
           { "comment": "lab-rnaseq next     # what to run next, and why" },
           { "comment": "lab-rnaseq resume   # resubmit only the jobs that did not finish" }
+        ] },
+        { "title": "other useful commands (leave these commented until needed)", "when": ["!dry_run"], "lines": [
+          { "comment": "lab-rnaseq logs                 # find or follow a run's logs (--follow, --stderr)" },
+          { "comment": "lab-rnaseq cancel               # stop every job of the run still queued (--delete also removes results/<run>)" },
+          { "comment": "lab-rnaseq finish-run           # mark a run finished and write its RUN_SUMMARY.md" },
+          { "comment": "lab-rnaseq references show      # the effective reference bundle (GTF and FASTA)" },
+          { "comment": "lab-rnaseq migrate --dry-run    # list what moving an older run into the current results layout would do" }
         ] }
       ]
     },
@@ -221,7 +322,7 @@
           { "heredoc": { "target": ["analysis/inputs/contrasts.csv"], "body": "con_lines" }, "when": ["con_has"] }
         ] },
         { "title": "create the project and check it (dry run)", "lines": [
-          { "words": ["lab-rnaseq", "run", "--dry-run", { "flag": "--project-dir", "text": "analysis" }, { "flag": "--count-matrix", "value": "matrix" }, { "flag": "--metadata", "value": "metadata", "when": ["!meta_has"] }, { "flag": "--metadata", "text": "analysis/inputs/metadata.csv", "when": ["meta_has"] }, { "flag": "--organism", "value": "organism" }] },
+          { "words": ["lab-rnaseq", "run", "--dry-run", { "flag": "--project-dir", "text": "analysis" }, { "flag": "--count-matrix", "value": "matrix" }, { "flag": "--metadata", "value": "metadata", "when": ["!meta_has"] }, { "flag": "--metadata", "text": "analysis/inputs/metadata.csv", "when": ["meta_has"] }, { "flag": "--organism", "value": "organism" }, { "flag": "--name", "value": "run_name", "when": ["run_name"] }] },
           { "comment": "Review analysis/inputs/contrasts.csv (drafted: every group against the first one).", "when": ["!con_has"] },
           { "comment": "analysis/inputs/contrasts.csv holds your comparisons.", "when": ["con_has"] }
         ] },
@@ -238,10 +339,37 @@
           { "words": ["lab-rnaseq", "config", "set", "genesets.gmt_files", { "value": "gmt_list" }], "when": ["gmt_list"] },
           { "words": ["lab-rnaseq", "config", "set", "figures.formats", { "value": "formats_list" }], "when": ["formats_changed"] },
           { "words": ["lab-rnaseq", "config", "set", "reporting.title", { "value": "report_title" }], "when": ["report_title"] },
-          { "words": ["lab-rnaseq", "config", "set", "reporting.analyst", { "value": "report_analyst" }], "when": ["report_analyst"] }
+          { "words": ["lab-rnaseq", "config", "set", "reporting.analyst", { "value": "report_analyst" }], "when": ["report_analyst"] },
+          { "notes": "spikein_notes" },
+          { "notes": "matrix_preset_notes" },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.single_replicate_method", { "value": "single_replicate_method" }], "when": ["single_replicate_method"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.sex_check", "false"], "when": ["sex_check_off"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.pca_color_column", { "value": "pca_color" }], "when": ["pca_color"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_fdr_threshold", { "value": "rmats_fdr_num" }], "when": ["isoforms_on", "rmats", "rmats_fdr_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_abs_dpsi_threshold", { "value": "rmats_dpsi_num" }], "when": ["isoforms_on", "rmats", "rmats_dpsi_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.rmats_min_reads", { "value": "rmats_min_reads_num" }], "when": ["isoforms_on", "rmats", "rmats_min_reads_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.spliceimpact_species", { "value": "spliceimpact_species" }], "when": ["isoforms_on", "spliceimpact", "spliceimpact_species"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.ipa_reference", { "value": "ipa_reference" }], "when": ["isoforms_on", "ipa", "ipa_reference"] },
+          { "words": ["lab-rnaseq", "config", "set", "genesets.min_size", { "value": "gs_min_num" }], "when": ["gs_min_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "genesets.max_size", { "value": "gs_max_num" }], "when": ["gs_max_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "genesets.custom_min_size", { "value": "gs_custom_min_num" }], "when": ["gs_custom_min_changed"] },
+          { "words": ["lab-rnaseq", "config", "set", "compare.auto_pairs", { "value": "compare_auto_pairs" }], "when": ["compare_auto_pairs"] },
+          { "words": ["lab-rnaseq", "config", "set", "compare.run_after_analyze", "false"], "when": ["compare_after_off"] },
+          { "words": ["lab-rnaseq", "config", "set", "spikein.enabled", "true"], "when": ["spikein"] },
+          { "words": ["lab-rnaseq", "config", "set", "spikein.size_factor_file", { "value": "spikein_sf" }], "when": ["spike_sf_on"] },
+          { "words": ["lab-rnaseq", "config", "set", "spikein.drop_from_testing", "true"], "when": ["spikein", "spikein_drop"] },
+          { "words": ["lab-rnaseq", "config", "set", "analysis.run_samples", { "value": "run_samples" }], "when": ["run_samples"] },
+          { "words": ["lab-rnaseq", "config", "set", "input.count_suffix", { "value": "count_suffix" }], "when": ["count_suffix"] },
+          { "words": ["lab-rnaseq", "config", "set", "figures.group_order", { "value": "group_order_list" }], "when": ["group_order_list"] },
+          { "words": ["lab-rnaseq", "config", "set", "references.reference_preset", { "value": "matrix_preset" }], "when": ["matrix_preset"] }
+        ] },
+        { "title": "check the project", "lines": [
+          { "words": ["lab-rnaseq", "check", { "flag": "--project-dir", "text": "analysis" }, { "flag": "--count-matrix", "value": "matrix" }, { "flag": "--metadata", "value": "metadata", "when": ["!meta_has"] }, { "flag": "--metadata", "text": "analysis/inputs/metadata.csv", "when": ["meta_has"] }, { "flag": "--bam-manifest", "value": "bam_manifest", "when": ["plasmid"] }, { "flag": "--reference-fasta", "value": "bam_fasta", "when": ["plasmid", "bam_fasta"] }, { "flag": "--vendor-qc-dir", "value": "vendor_qc", "when": ["plasmid", "vendor_qc"] }] }
         ] },
         { "title": "submit the expression analysis", "when": ["!dry_run"], "lines": [
-          { "words": ["lab-rnaseq", "run", { "flag": "--project-dir", "text": "analysis" }, { "flag": "--count-matrix", "value": "matrix" }, { "flag": "--metadata", "value": "metadata", "when": ["!meta_has"] }, { "flag": "--metadata", "text": "analysis/inputs/metadata.csv", "when": ["meta_has"] }, { "flag": "--organism", "value": "organism" }] }
+          { "comment": "Externally aligned BAMs: expression takes them (--bam-manifest) where run does not; run already created the project above.", "when": ["plasmid"] },
+          { "words": ["lab-rnaseq", "run", { "flag": "--project-dir", "text": "analysis" }, { "flag": "--count-matrix", "value": "matrix" }, { "flag": "--metadata", "value": "metadata", "when": ["!meta_has"] }, { "flag": "--metadata", "text": "analysis/inputs/metadata.csv", "when": ["meta_has"] }, { "flag": "--organism", "value": "organism" }, { "flag": "--name", "value": "run_name", "when": ["run_name"] }], "when": ["!plasmid"] },
+          { "words": ["lab-rnaseq", "expression", { "flag": "--project-dir", "text": "analysis" }, { "flag": "--count-matrix", "value": "matrix" }, { "flag": "--metadata", "value": "metadata", "when": ["!meta_has"] }, { "flag": "--metadata", "text": "analysis/inputs/metadata.csv", "when": ["meta_has"] }, { "flag": "--bam-manifest", "value": "bam_manifest", "when": ["plasmid"] }, { "flag": "--reference-fasta", "value": "bam_fasta", "when": ["plasmid", "bam_fasta"] }, { "flag": "--vendor-qc-dir", "value": "vendor_qc", "when": ["plasmid", "vendor_qc"] }, { "flag": "--run-name", "value": "run_name" }], "when": ["plasmid"] }
         ] },
         { "title": "wait for the jobs, then write the report", "when": ["!dry_run"], "lines": [
           { "words": ["lab-rnaseq", "status", "--watch"] },
@@ -250,6 +378,53 @@
         { "title": "if something stops (leave these commented until needed)", "when": ["!dry_run"], "lines": [
           { "comment": "lab-rnaseq next     # what to run next, and why" },
           { "comment": "lab-rnaseq resume   # resubmit only the jobs that did not finish" }
+        ] },
+        { "title": "other useful commands (leave these commented until needed)", "when": ["!dry_run"], "lines": [
+          { "comment": "lab-rnaseq logs                 # find or follow a run's logs (--follow, --stderr)" },
+          { "comment": "lab-rnaseq cancel               # stop every job of the run still queued (--delete also removes results/<run>)" },
+          { "comment": "lab-rnaseq finish-run           # mark a run finished and write its RUN_SUMMARY.md" },
+          { "comment": "lab-rnaseq references show      # the effective reference bundle (GTF and FASTA)" },
+          { "comment": "lab-rnaseq migrate --dry-run    # list what moving an older run into the current results layout would do" }
+        ] }
+      ]
+    },
+    {
+      "id": "followups",
+      "when": ["!dry_run", "fu_any"],
+      "blocks": [
+        { "title": "after the run: go to the project", "lines": [
+          { "comment": "These commands read the finished run, from inside the project." },
+          { "words": ["cd", "analysis"] }
+        ] },
+        { "title": "compare the run's contrasts", "when": ["fu_compare"], "lines": [
+          { "notes": "fu_compare_notes" },
+          { "words": ["lab-rnaseq", "compare", { "flag": "--analyze-run", "value": "run_dir" }] }
+        ] },
+        { "title": "compare pathways across contrasts", "when": ["fu_gsea"], "lines": [
+          { "notes": "fu_compare_notes", "when": ["!fu_compare"] },
+          { "words": ["lab-rnaseq", "compare-gsea", { "flag": "--analyze-run", "value": "run_dir" }, { "flag": "--gsea-set", "value": "fu_gsea_set", "when": ["fu_gsea_set"] }] }
+        ] },
+        { "title": "genome tracks", "when": ["fu_tracks"], "lines": [
+          { "words": ["lab-rnaseq", "tracks", "--dry-run", { "flag": "--analyze-run", "value": "run_name", "when": ["run_name"] }] },
+          { "words": ["lab-rnaseq", "tracks", { "flag": "--analyze-run", "value": "run_name", "when": ["run_name"] }] }
+        ] },
+        { "title": "effects", "when": ["fu_effects"], "lines": [
+          { "notes": "fu_effects_notes" },
+          { "words": ["lab-rnaseq", "effects", { "flag": "--run", "value": "run_name", "when": ["run_name"] }, { "flag": "--effects", "value": "fu_effects_file", "when": ["fu_effects_file"] }] }
+        ] },
+        { "title": "redraw the figures", "when": ["fu_figures"], "lines": [
+          { "words": ["lab-rnaseq", "figures", { "flag": "--run", "value": "run_name", "when": ["run_name"] }, { "flag": "--style", "value": "fu_fig_style", "when": ["fu_fig_style"] }, { "flag": "--family", "value": "fu_fig_family_list", "when": ["fu_fig_family_list"] }] }
+        ] },
+        { "title": "counts per region of the BAMs (nascent or chromatin RNA)", "when": ["fu_region"], "lines": [
+          { "words": ["lab-rnaseq", "region-counts", "--region", { "text": "intron" }], "when": ["fu_region=intron"] },
+          { "words": ["lab-rnaseq", "region-counts", "--region", { "text": "exon" }], "when": ["fu_region=exon"] },
+          { "words": ["lab-rnaseq", "region-counts", "--region", { "text": "genebody" }], "when": ["fu_region=genebody"] },
+          { "comment": "When the Slurm job has finished, count this table for the expression analysis: lab-rnaseq expression --count-matrix counts/<region>/<region>_counts.tsv", "when": ["fu_region=intron|exon|genebody"] },
+          { "words": ["lab-rnaseq", "region-counts", "--region", "splice-sites"], "when": ["fu_region=splicing"] },
+          { "words": ["lab-rnaseq", "region-counts", "--region", "downstream"], "when": ["fu_region=readthrough"] },
+          { "comment": "When the region-counts job has finished (squeue shows it gone), run:", "when": ["fu_region=splicing|readthrough"] },
+          { "asComment": true, "words": ["lab-rnaseq", "region-ratio", "--kind", "splicing", { "flag": "--background", "value": "fu_ratio_background", "when": ["fu_ratio_background"] }, { "flag": "--match", "value": "fu_ratio_match", "when": ["fu_ratio_background", "fu_ratio_match"] }], "when": ["fu_region=splicing"] },
+          { "asComment": true, "words": ["lab-rnaseq", "region-ratio", "--kind", "readthrough", { "flag": "--background", "value": "fu_ratio_background", "when": ["fu_ratio_background"] }, { "flag": "--match", "value": "fu_ratio_match", "when": ["fu_ratio_background", "fu_ratio_match"] }], "when": ["fu_region=readthrough"] }
         ] }
       ]
     }
