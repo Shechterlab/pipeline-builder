@@ -435,15 +435,15 @@ test('the block says files are read in the browser and never uploaded; the scrip
   assert.equal((src.match(/fetch\(/g) || []).length, 1, 'the only fetch loads the page spec');
 });
 
-test('all three pages carry the nav "Map reads" | "RNA-seq analysis" | "Proteomics", the right one current, one asset version', () => {
+test('all seven pages carry the same nav (Map reads, RNA-seq, ATAC-seq, ChIP-seq, PRO-seq, Proteomics, Integrate), the right one current, one asset version', () => {
   const read = (f) => readFileSync(path.join(root, 'docs', f), 'utf8');
-  const pages = { 'map.html': 0, 'index.html': 1, 'proteomics.html': 2 };
+  const pages = { 'map.html': 0, 'index.html': 1, 'atacseq.html': 2, 'chipseq.html': 3, 'proseq.html': 4, 'proteomics.html': 5, 'integrate.html': 6 };
   const nav = (h) => [...(/<nav class="site-nav"[^>]*>([\s\S]*?)<\/nav>/.exec(h)[1]).matchAll(/<a href="([^"]+)"( aria-current="page")?>([^<]+)<\/a>/g)].map((m) => [m[1], !!m[2], m[3]]);
   for (const [f, current] of Object.entries(pages)) {
     const items = nav(read(f));
-    assert.deepEqual(items.map((i) => i[2]), ['Map reads', 'RNA-seq analysis', 'Proteomics']);
-    assert.deepEqual(items.map((i) => i[0]), ['map.html', './', 'proteomics.html']);
-    assert.deepEqual(items.map((i) => i[1]), [0, 1, 2].map((i) => i === current));
+    assert.deepEqual(items.map((i) => i[2]), ['Map reads', 'RNA-seq analysis', 'ATAC-seq analysis', 'ChIP-seq analysis', 'PRO-seq analysis', 'Proteomics', 'Integrate']);
+    assert.deepEqual(items.map((i) => i[0]), ['map.html', './', 'atacseq.html', 'chipseq.html', 'proseq.html', 'proteomics.html', 'integrate.html']);
+    assert.deepEqual(items.map((i) => i[1]), [0, 1, 2, 3, 4, 5, 6].map((i) => i === current));
     for (const id of ['theme-btn', 'copy-btn', 'download-btn', 'copy-status', 'out', 'builder-form']) assert.ok(read(f).includes(`id="${id}"`), `${f} ${id}`);
   }
   const prot = read('proteomics.html');
@@ -451,6 +451,9 @@ test('all three pages carry the nav "Map reads" | "RNA-seq analysis" | "Proteomi
   assert.match(prot, /window\.BUILDER_SPEC = 'data\/proteomics\.json'/);
   const v = (h) => [/builder\.css\?v=(\w+)/.exec(h)[1], /builder\.js\?v=(\w+)/.exec(h)[1], /BUILDER_VERSION = '(\w+)'/.exec(h)[1]];
   assert.equal(new Set(Object.keys(pages).flatMap((f) => v(read(f)))).size, 1);
+  for (const [f, a] of [['atacseq.html', 'atacseq'], ['chipseq.html', 'chipseq'], ['proseq.html', 'proseq'], ['integrate.html', 'integrate']]) {
+    assert.match(read(f), new RegExp(`window\\.BUILDER_SPEC = 'data/${a}\\.json'`)); assert.match(read(f), /<h2 id="out-h">5\. Commands/);
+  }
   assert.match(read('map.html'), /<h2 id="out-h">6\. Commands/); assert.match(read('index.html'), /<h2 id="out-h">5\. Commands/);
   // section titles are numbered in order
   for (const [s, n] of [[mapSpec, 5], [rnaSpec, 4], [protSpec, 4]]) {

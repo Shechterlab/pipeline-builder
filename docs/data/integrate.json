@@ -1,0 +1,134 @@
+{
+  "pipeline": "lab-integrate",
+  "title": "Integrate assays",
+  "intro": "Join the finished results of several assays for one comparison (RNA-seq, PRO-seq, proteomics, ATAC-seq, ChIP-seq): say which layers you have and where each analysis run is; the page writes the integration config and the lab-integrate commands (check, run with a dry run first, status, report). Nothing you type leaves your browser.",
+  "script": {"name": "Shechter Lab integration command builder", "file": "integrate-commands.sh", "waits": "status after run"},
+  "placeholders": {"rna_run": "/path/to/rna/results/run_name", "proseq_run": "/path/to/proseq/results/run_name", "protein_run": "/path/to/protein/results/run_name", "atac_run": "/path/to/atac/results/run_name", "chip1_run": "/path/to/chip/results/run_name", "chip2_run": "/path/to/chip/results/run_name", "project": "/path/to/integration", "contrast_id": "Treat_vs_Ctrl", "gtf": "/path/to/genes.gtf", "gmt": "/path/to/hallmark.gmt"},
+  "slugs": {"chip1_name": ["chip1_label", "chip1"], "chip2_name": ["chip2_label", "chip2"]},
+  "slugReserved": ["rna", "proseq", "protein", "atac"],
+  "anyOf": {
+    "proj_or_account": [["proj_name"], ["account"]],
+    "thr_any": [["padj_changed"], ["log2fc_changed"], ["margin_changed"]],
+    "p2g_any": [["promoter_changed"], ["distal_changed"], ["gtf"]],
+    "any_layer": [["use_rna"], ["use_proseq"], ["use_protein"], ["use_atac"], ["use_chip1"], ["use_chip2"]]
+  },
+  "inputs": [],
+  "sections": [
+    {
+      "id": "install",
+      "title": "1. One-time install",
+      "fields": [
+        {"id": "install", "type": "checkbox", "label": "I have not installed the pipelines yet", "default": false}
+      ]
+    },
+    {
+      "id": "project",
+      "title": "2. Project and comparison",
+      "fields": [
+        {"id": "project", "type": "text", "label": "Integration project folder", "trimSlash": true, "hint": "init creates it. It is a new folder of its own, not one of the assay projects. Use an absolute path."},
+        {"id": "proj_name", "type": "text", "label": "Project name (optional)", "hint": "Written to project.name; empty keeps the folder's name."},
+        {"id": "contrast_id", "type": "text", "label": "Comparison ID", "hint": "One biological question, for example Treat_vs_Ctrl. It names the output folder; every layer is read for this comparison."},
+        {"id": "contrast_label", "type": "text", "label": "Comparison label (optional)", "hint": "A readable title for figures and the report."}
+      ]
+    },
+    {
+      "id": "layers",
+      "title": "3. Layers",
+      "fields": [
+        {"id": "use_rna", "type": "checkbox", "label": "Include RNA-seq", "default": false},
+        {"id": "rna_run", "type": "text", "label": "RNA-seq results folder", "wide": true, "when": ["use_rna"], "hint": "The analyze run folder of lab-rnaseq (results/<run name>/). lab-integrate finds the standard result table inside it. Use an absolute path."},
+        {"id": "rna_cid", "type": "text", "label": "Comparison ID in this run (if different)", "when": ["use_rna"], "hint": "Only when this run named the comparison differently from the Comparison ID above (contrast_id)."},
+        {"id": "rna_hours", "type": "text", "label": "Hours after the perturbation (optional)", "numeric": true, "default": "", "when": ["use_rna"], "min": 0, "hint": "Set it on every layer: check warns when layers were sampled at different times."},
+        {"id": "use_proseq", "type": "checkbox", "label": "Include PRO-seq", "default": false},
+        {"id": "proseq_run", "type": "text", "label": "PRO-seq results folder", "wide": true, "when": ["use_proseq"], "hint": "The analyze run folder of lab-proseq (results/<run name>/). lab-integrate finds the standard result table inside it. Use an absolute path."},
+        {"id": "proseq_cid", "type": "text", "label": "Comparison ID in this run (if different)", "when": ["use_proseq"], "hint": "Only when this run named the comparison differently from the Comparison ID above (contrast_id)."},
+        {"id": "proseq_hours", "type": "text", "label": "Hours after the perturbation (optional)", "numeric": true, "default": "", "when": ["use_proseq"], "min": 0, "hint": "Set it on every layer: check warns when layers were sampled at different times."},
+        {"id": "use_protein", "type": "checkbox", "label": "Include Proteomics", "default": false},
+        {"id": "protein_run", "type": "text", "label": "Proteomics results folder", "wide": true, "when": ["use_protein"], "hint": "The analyze run folder of lab-proteomics (results/<run name>/). lab-integrate finds the standard result table inside it. Use an absolute path."},
+        {"id": "protein_cid", "type": "text", "label": "Comparison ID in this run (if different)", "when": ["use_protein"], "hint": "Only when this run named the comparison differently from the Comparison ID above (contrast_id)."},
+        {"id": "protein_margin", "type": "text", "label": "Equivalence margin (optional)", "numeric": true, "default": "", "when": ["use_protein"], "min": 0, "hint": "For TMT data, whose fold changes are compressed, a tighter margin such as 0.4 (log2). Empty uses the default below."},
+        {"id": "protein_hours", "type": "text", "label": "Hours after the perturbation (optional)", "numeric": true, "default": "", "when": ["use_protein"], "min": 0, "hint": "Set it on every layer: check warns when layers were sampled at different times."},
+        {"id": "use_atac", "type": "checkbox", "label": "Include ATAC-seq", "default": false},
+        {"id": "atac_run", "type": "text", "label": "ATAC-seq results folder", "wide": true, "when": ["use_atac"], "hint": "The analyze run folder of lab-atacseq (results/<run name>/). lab-integrate finds the standard result table inside it. Use an absolute path."},
+        {"id": "atac_cid", "type": "text", "label": "Comparison ID in this run (if different)", "when": ["use_atac"], "hint": "Only when this run named the comparison differently from the Comparison ID above (contrast_id)."},
+        {"id": "atac_hours", "type": "text", "label": "Hours after the perturbation (optional)", "numeric": true, "default": "", "when": ["use_atac"], "min": 0, "hint": "Set it on every layer: check warns when layers were sampled at different times."},
+        {"id": "use_chip1", "type": "checkbox", "label": "Include ChIP-seq / CUT&RUN / CUT&Tag, first mark", "default": false},
+        {"id": "chip1_run", "type": "text", "label": "ChIP-seq / CUT&RUN / CUT&Tag results folder", "wide": true, "when": ["use_chip1"], "hint": "The analyze run folder of lab-chipseq (results/<run name>/). lab-integrate finds the standard result table inside it. Use an absolute path."},
+        {"id": "chip1_label", "type": "text", "label": "Mark or antibody (label)", "when": ["use_chip1"], "hint": "For example H3K27ac. Names the layer in the tables and figures."},
+        {"id": "chip1_cid", "type": "text", "label": "Comparison ID in this run (if different)", "when": ["use_chip1"], "hint": "Usually needed: a ChIP run has one comparison per antibody, for example H3K27ac_KD_vs_Ctrl (contrast_id)."},
+        {"id": "chip1_repr", "type": "checkbox", "label": "Repressive mark (loss agrees with activation)", "default": false, "when": ["use_chip1"], "hint": "For H3K27me3, H3K9me3 and similar: writes expected_sign: -1 so that loss of the mark counts as agreeing with activation."},
+        {"id": "chip1_hours", "type": "text", "label": "Hours after the perturbation (optional)", "numeric": true, "default": "", "when": ["use_chip1"], "min": 0, "hint": "Set it on every layer: check warns when layers were sampled at different times."},
+        {"id": "use_chip2", "type": "checkbox", "label": "Include ChIP-seq / CUT&RUN / CUT&Tag, second mark", "default": false},
+        {"id": "chip2_run", "type": "text", "label": "ChIP-seq / CUT&RUN / CUT&Tag results folder", "wide": true, "when": ["use_chip2"], "hint": "The analyze run folder of lab-chipseq (results/<run name>/). lab-integrate finds the standard result table inside it. Use an absolute path."},
+        {"id": "chip2_label", "type": "text", "label": "Mark or antibody (label)", "when": ["use_chip2"], "hint": "For example H3K27ac. Names the layer in the tables and figures."},
+        {"id": "chip2_cid", "type": "text", "label": "Comparison ID in this run (if different)", "when": ["use_chip2"], "hint": "Usually needed: a ChIP run has one comparison per antibody, for example H3K27ac_KD_vs_Ctrl (contrast_id)."},
+        {"id": "chip2_repr", "type": "checkbox", "label": "Repressive mark (loss agrees with activation)", "default": false, "when": ["use_chip2"], "hint": "For H3K27me3, H3K9me3 and similar: writes expected_sign: -1 so that loss of the mark counts as agreeing with activation."},
+        {"id": "chip2_hours", "type": "text", "label": "Hours after the perturbation (optional)", "numeric": true, "default": "", "when": ["use_chip2"], "min": 0, "hint": "Set it on every layer: check warns when layers were sampled at different times."}
+      ]
+    },
+    {
+      "id": "calls",
+      "title": "4. How genes are called",
+      "fields": [
+        {"id": "padj", "type": "text", "label": "Adjusted p threshold", "numeric": true, "default": "0.05", "min": 0, "max": 1, "hint": "Pipeline default 0.05. The same rule is used on every layer; written only when changed."},
+        {"id": "log2fc", "type": "text", "label": "log2 fold-change threshold", "numeric": true, "default": "0.5", "min": 0, "hint": "Pipeline default 0.5; written only when changed."},
+        {"id": "gene_key", "type": "select", "label": "Join layers on", "default": "symbol", "options": ["symbol", "gene_id"], "optionLabels": {"symbol": "gene symbol", "gene_id": "gene id (Ensembl)"}, "hint": "integrate.gene_key. Use gene id when the layers carry no symbols."}
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": "Advanced (optional)",
+      "collapsible": true,
+      "summary": "Equivalence margin, peak windows, gene sets, gene cards, Slurm account and partition, run name, a dry run only. Empty or unchanged fields change nothing.",
+      "fields": [
+        {"id": "margin", "type": "text", "label": "Equivalence margin (integrate.thresholds.equivalence_margin)", "numeric": true, "default": "0.585", "min": 0, "hint": "\"Unchanged\" means the 90% interval of the log2 fold change lies inside plus or minus this (0.585 is 1.5-fold)."},
+        {"id": "promoter", "type": "text", "label": "Promoter window in bp (integrate.peak_to_gene.promoter_window)", "numeric": true, "default": "3000", "integer": true, "min": 0, "hint": "Peaks within this distance of a TSS make the promoter layer of an ATAC or ChIP run."},
+        {"id": "distal", "type": "text", "label": "Distal window in bp (integrate.peak_to_gene.distal_window)", "numeric": true, "default": "50000", "integer": true, "min": 0},
+        {"id": "gtf", "type": "text", "label": "Gene annotation GTF for peaks (optional)", "wide": true, "hint": "Only for ATAC or ChIP runs without a peak_annotation_all table: each peak is assigned to its nearest TSS from this file."},
+        {"id": "gmt", "type": "text", "label": "Gene sets (GMT file, optional)", "wide": true, "hint": "For example MSigDB Hallmark: tests every set in every layer (pathway by layer)."},
+        {"id": "genes", "type": "text", "label": "Genes to draw cards for (optional)", "list": true, "hint": "Gene symbols, comma separated; the top genes of each pattern get cards anyway."},
+        {"id": "pr_on", "type": "checkbox", "label": "PRO-seq with RNA-seq modules (stability, pausing, splicing)", "default": true, "hint": "Runs when the comparison has both a PRO-seq and an RNA-seq layer; untick to skip them."},
+        {"id": "account", "type": "text", "label": "Slurm account (optional)", "hint": "Written to project.slurm_account."},
+        {"id": "partition", "type": "text", "label": "Slurm partition (optional)", "hint": "Written to slurm.partition."},
+        {"id": "run_name", "type": "text", "label": "Run name", "hint": "Names the folder under results/; empty uses integrate_<timestamp>."},
+        {"id": "dry_run", "type": "checkbox", "label": "Dry run only: write the job scripts, submit nothing", "default": false}
+      ]
+    }
+  ],
+  "config": {"padj": {"key": "integrate.thresholds.padj"}, "log2fc": {"key": "integrate.thresholds.log2fc"}, "margin": {"key": "integrate.thresholds.equivalence_margin"}, "gene_key": {"key": "integrate.gene_key"}, "promoter": {"key": "integrate.peak_to_gene.promoter_window"}, "distal": {"key": "integrate.peak_to_gene.distal_window"}, "gtf": {"key": "integrate.peak_to_gene.gtf"}, "gmt": {"key": "integrate.genesets.gmt"}, "genes": {"key": "integrate.gene_cards.genes"}, "pr_on": {"key": "integrate.proseq_rnaseq.enabled"}, "proj_name": {"key": "project.name"}, "account": {"key": "project.slurm_account"}, "partition": {"key": "slurm.partition"}},
+  "session": [
+    {"comment": "Every session: activate the lab environment"},
+    {"words": ["conda", "activate", "lab_pipelines"]}
+  ],
+  "installLines": [
+    {
+      "words": [
+        "git",
+        "clone",
+        "https://github.com/Shechterlab/lab_pipelines.git",
+        "&&",
+        "cd",
+        "lab_pipelines",
+        "&&",
+        "bash",
+        "setup.sh",
+        "--only",
+        "integrate"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "integrate",
+      "blocks": [
+        {"title": "create the project", "lines": [{"words": ["lab-integrate", "init", {"flag": "--project-dir", "value": "project"}, {"flag": "--name", "value": "proj_name", "when": ["proj_name"]}]}, {"comment": "init writes inputs/integrate_config.yaml with an example; the next step replaces it."}]},
+        {"title": "write the integration config", "lines": [{"comment": "Tick at least one layer in section 3: the config lists them under integrate.contrasts.", "when": ["!any_layer"]}, {"comment": "Each layer is one finished analyze run: run: names its results/<run name> folder and lab-integrate finds the standard table inside it."}, {"comment": "Peak layers (ATAC, ChIP) become promoter and distal gene layers; repressive marks get expected_sign: -1.", "when": ["use_atac"]}, {"heredoc": {"target": [{"value": "project", "suffix": "/inputs/integrate_config.yaml"}], "template": [{"line": "project:", "when": ["proj_or_account"]}, {"line": "  name: {proj_name}", "when": ["proj_name"]}, {"line": "  slurm_account: {account}", "when": ["account"]}, {"line": "integrate:"}, {"line": "  thresholds:", "when": ["thr_any"]}, {"line": "    padj: {#padj_num}", "when": ["padj_changed"]}, {"line": "    log2fc: {#log2fc_num}", "when": ["log2fc_changed"]}, {"line": "    equivalence_margin: {#margin_num}", "when": ["margin_changed"]}, {"line": "  gene_key: {gene_key}", "when": ["gene_key!=symbol"]}, {"line": "  peak_to_gene:", "when": ["p2g_any"]}, {"line": "    promoter_window: {#promoter_num}", "when": ["promoter_changed"]}, {"line": "    distal_window: {#distal_num}", "when": ["distal_changed"]}, {"line": "    gtf: {gtf}", "when": ["gtf"]}, {"line": "  genesets:", "when": ["gmt"]}, {"line": "    gmt: [{gmt}]", "when": ["gmt"]}, {"line": "  gene_cards:", "when": ["genes"]}, {"line": "    genes: {#genes_yaml}", "when": ["genes"]}, {"line": "  proseq_rnaseq:", "when": ["!pr_on"]}, {"line": "    enabled: false", "when": ["!pr_on"]}, {"line": "  contrasts:"}, {"line": "    - id: {contrast_id}"}, {"line": "      label: {contrast_label}", "when": ["contrast_label"]}, {"line": "      layers:", "when": ["any_layer"]}, {"line": "      layers: []", "when": ["!any_layer"]}, {"line": "        - name: rna", "when": ["use_rna"]}, {"line": "          assay: rnaseq", "when": ["use_rna"]}, {"line": "          run: {rna_run}", "when": ["use_rna"]}, {"line": "          contrast_id: {rna_cid}", "when": ["use_rna", "rna_cid"]}, {"line": "          timepoint_hours: {#rna_hours_num}", "when": ["use_rna", "rna_hours_num"]}, {"line": "        - name: proseq", "when": ["use_proseq"]}, {"line": "          assay: proseq", "when": ["use_proseq"]}, {"line": "          run: {proseq_run}", "when": ["use_proseq"]}, {"line": "          contrast_id: {proseq_cid}", "when": ["use_proseq", "proseq_cid"]}, {"line": "          timepoint_hours: {#proseq_hours_num}", "when": ["use_proseq", "proseq_hours_num"]}, {"line": "        - name: protein", "when": ["use_protein"]}, {"line": "          assay: proteomics", "when": ["use_protein"]}, {"line": "          run: {protein_run}", "when": ["use_protein"]}, {"line": "          contrast_id: {protein_cid}", "when": ["use_protein", "protein_cid"]}, {"line": "          equivalence_margin: {#protein_margin_num}", "when": ["use_protein", "protein_margin_num"]}, {"line": "          timepoint_hours: {#protein_hours_num}", "when": ["use_protein", "protein_hours_num"]}, {"line": "        - name: atac", "when": ["use_atac"]}, {"line": "          assay: atacseq", "when": ["use_atac"]}, {"line": "          run: {atac_run}", "when": ["use_atac"]}, {"line": "          contrast_id: {atac_cid}", "when": ["use_atac", "atac_cid"]}, {"line": "          timepoint_hours: {#atac_hours_num}", "when": ["use_atac", "atac_hours_num"]}, {"line": "        - name: {#chip1_name}", "when": ["use_chip1"]}, {"line": "          assay: chipseq", "when": ["use_chip1"]}, {"line": "          label: {chip1_label}", "when": ["use_chip1", "chip1_label"]}, {"line": "          run: {chip1_run}", "when": ["use_chip1"]}, {"line": "          contrast_id: {chip1_cid}", "when": ["use_chip1", "chip1_cid"]}, {"line": "          expected_sign: -1", "when": ["use_chip1", "chip1_repr"]}, {"line": "          timepoint_hours: {#chip1_hours_num}", "when": ["use_chip1", "chip1_hours_num"]}, {"line": "        - name: {#chip2_name}", "when": ["use_chip2"]}, {"line": "          assay: chipseq", "when": ["use_chip2"]}, {"line": "          label: {chip2_label}", "when": ["use_chip2", "chip2_label"]}, {"line": "          run: {chip2_run}", "when": ["use_chip2"]}, {"line": "          contrast_id: {chip2_cid}", "when": ["use_chip2", "chip2_cid"]}, {"line": "          expected_sign: -1", "when": ["use_chip2", "chip2_repr"]}, {"line": "          timepoint_hours: {#chip2_hours_num}", "when": ["use_chip2", "chip2_hours_num"]}, {"line": "slurm:", "when": ["partition"]}, {"line": "  partition: {partition}", "when": ["partition"]}]}}]},
+        {"title": "check the layers", "lines": [{"words": ["lab-integrate", "check", {"flag": "--project-dir", "value": "project"}, {"flag": "--config", "value": "project", "suffix": "/inputs/integrate_config.yaml"}]}, {"comment": "check resolves every layer and prints a table (rows, adjusted p-values, where the standard error comes from, gene overlap with RNA). Read it before running: it names ID mismatches, layers without adjusted p-values (descriptive only), repressive marks without expected_sign: -1 and peak layers with no gene annotation."}]},
+        {"title": "run the integration (dry run first, then submit)", "lines": [{"words": ["lab-integrate", "run", {"flag": "--project-dir", "value": "project"}, {"flag": "--config", "value": "project", "suffix": "/inputs/integrate_config.yaml"}, {"flag": "--run-name", "value": "run_name", "when": ["run_name"]}, "--dry-run"]}, {"words": ["lab-integrate", "run", {"flag": "--project-dir", "value": "project"}, {"flag": "--config", "value": "project", "suffix": "/inputs/integrate_config.yaml"}, {"flag": "--run-name", "value": "run_name", "when": ["run_name"]}], "when": ["!dry_run"]}, {"comment": "Dry run only: the job scripts are written under results/, nothing is submitted. Untick the dry run to get the submit, status and report lines.", "when": ["dry_run"]}]},
+        {"title": "wait for the jobs", "when": ["!dry_run"], "lines": [{"comment": "run submits one Slurm job per comparison. Repeat status until it shows every module finished."}, {"words": ["lab-integrate", "status", {"flag": "--project-dir", "value": "project"}]}]},
+        {"title": "write the report", "when": ["!dry_run"], "lines": [{"comment": "Once the jobs have finished: report.html, figures.tsv and a methods.md draft are written into the run folder under results/. The gene table is tables/<comparison>_gene_evidence.tsv; sort by pattern and fully_resolved."}, {"words": ["lab-integrate", "report", {"flag": "--project-dir", "value": "project"}, {"flag": "--run-name", "value": "run_name", "when": ["run_name"]}]}]},
+        {"title": "if something stops (leave these commented until needed)", "when": ["!dry_run"], "lines": [{"asComment": true, "words": ["lab-integrate", "status", {"flag": "--project-dir", "value": "project"}, "--verbose"]}, {"asComment": true, "words": ["lab-integrate", "next", {"flag": "--project-dir", "value": "project"}]}, {"comment": "next says what to run now and why (waiting, a failure, the report); status --verbose shows the failed steps."}, {"asComment": true, "words": ["lab-integrate", "resume", {"flag": "--project-dir", "value": "project"}]}, {"comment": "resume resubmits only the jobs that did not finish; finished and queued jobs are kept."}, {"asComment": true, "words": ["lab-integrate", "logs", {"flag": "--project-dir", "value": "project"}, "--latest"]}, {"asComment": true, "words": ["lab-integrate", "cancel", {"flag": "--project-dir", "value": "project"}]}]}
+      ]
+    }
+  ]
+}

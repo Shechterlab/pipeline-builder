@@ -1,0 +1,145 @@
+{
+  "pipeline": "lab-proseq",
+  "title": "PRO-seq analysis",
+  "intro": "Continue from the Map reads page: choose your genome and thresholds; the page writes the lab-proseq commands (check, analyze with a dry run first, status, report), in order, for you to copy into a terminal on the cluster. Nothing you type leaves your browser.",
+  "script": {"name": "Shechter Lab PRO-seq analysis command builder", "file": "proseq-analysis-commands.sh", "waits": "status after analyze"},
+  "samples": {"pipeline": "proseq", "showWhen": [[]], "intro": "If the Map reads page already wrote inputs/metadata.csv and inputs/contrasts.csv, leave this empty: those files stay as they are. Otherwise add your samples (the names of the samplesheet's sample column, or the count matrix's sample columns) and your comparisons: this page then writes inputs/metadata.csv and inputs/contrasts.csv before check. Drop an existing metadata.csv or samplesheet.csv to fill the table."},
+  "placeholders": {"project": "/path/to/project", "count_matrix": "/path/to/gene_body_counts.tsv", "tss_matrix": "/path/to/tss_counts.tsv", "size_factor_file": "/path/to/spikein_size_factors.tsv"},
+  "maps": {
+    "organism": {
+      "from": "genome",
+      "values": {"hg38": "human", "hg38_dm6": "human", "mm10": "mouse", "mm39": "mouse", "dm6": "drosophila", "rn6": "rat", "danRer11": "zebrafish"}
+    },
+    "orgdb": {
+      "from": "genome",
+      "values": {"hg38": "org.Hs.eg.db", "hg38_dm6": "org.Hs.eg.db", "mm10": "org.Mm.eg.db", "mm39": "org.Mm.eg.db", "dm6": "org.Dm.eg.db", "rn6": "org.Rn.eg.db", "danRer11": "org.Dr.eg.db"}
+    }
+  },
+  "flags": {"genome_changed": ["genome!=hg38"], "spike_alias_changed": ["spike_alias!=dm6"], "nascent_changed": ["nascent!="]},
+  "anyOf": {
+    "use_matrix": [["input=matrix"]],
+    "cfg_any": [
+      ["genome_changed"],
+      ["padj_changed"],
+      ["log2fc_changed"],
+      ["min_total_counts_changed"],
+      ["account"],
+      ["partition"],
+      ["nascent_changed"],
+      ["input=mapped", "strand!=auto"],
+      ["input=matrix", "tss_matrix"],
+      ["spike"],
+      ["input=mapped", "tre=true"],
+      ["input=mapped", "tre=false"],
+      ["tss_up_changed"],
+      ["tss_down_changed"],
+      ["body_start_changed"],
+      ["input=mapped", "min_mapq_changed"],
+      ["input=mapped", "skip_dup"],
+      ["!rep_check"]
+    ],
+    "size_file_needed": [["spike", "spike_strategy=separate_runs"], ["spike", "spike_strategy=auto", "genome!=hg38_dm6"]]
+  },
+  "inputs": [
+    {"id": "mapped", "label": "Mapped output", "hint": "The project the Map reads page set up, with its nf-core map run finished: analyze finds the newest run under results/map/. For PRO-seq it also counts the reads in genes and promoters from the mapped BAMs."},
+    {"id": "matrix", "label": "Count matrix", "hint": "A gene-body count matrix (gene id, Length, one column per sample) from your own alignment and counting, for example proseq2.0 with NRSA."}
+  ],
+  "sections": [
+    {
+      "id": "install",
+      "title": "1. One-time install",
+      "fields": [
+        {"id": "install", "type": "checkbox", "label": "I have not installed the pipelines yet", "default": false}
+      ]
+    },
+    {
+      "id": "data",
+      "title": "2. Where you start",
+      "radio": "input",
+      "fields": [
+        {"id": "project", "type": "text", "label": "Project folder", "trimSlash": true, "hint": "The folder the Map reads page created (init). Use an absolute path."},
+        {"id": "new_project", "type": "checkbox", "label": "Create the project first (lab-proseq init)", "default": false, "when": ["input=matrix"], "hint": "Tick it when there was no map run and so no project folder yet."},
+        {"id": "proj_name", "type": "text", "label": "Project name (optional)", "when": ["new_project", "input=matrix"], "hint": "init --name; empty uses the folder's name."},
+        {"id": "count_matrix", "type": "text", "label": "Gene-body count matrix", "wide": true, "when": ["use_matrix"], "hint": "Absolute path (--count-matrix): gene id, a Length column in bp, then one column per sample, named as in the sample table. The pausing index also needs a TSS-window matrix (below)."},
+        {"id": "tss_matrix", "type": "text", "label": "TSS-window count matrix (optional)", "wide": true, "when": ["input=matrix"], "hint": "Written to proseq.tss_count_matrix. Needed for the pausing index; without it only the gene-body test runs."}
+      ]
+    },
+    {"id": "samples", "title": "3. Samples & comparisons", "component": "samples", "fields": []},
+    {
+      "id": "analysis",
+      "title": "4. Analysis settings",
+      "fields": [
+        {"id": "genome", "type": "select", "label": "Genome", "default": "hg38", "options": ["hg38", "hg38_dm6", "mm10", "mm39", "dm6", "rn6", "danRer11"], "hint": "The genome you mapped with (the Map reads page's Genome); written to references.reference_alias, organism and orgdb_package. hg38_dm6 is human with a Drosophila spike-in genome."},
+        {"id": "nascent", "type": "select", "label": "Library type (proseq.assay_type)", "default": "", "options": ["", "groseq", "ttseq"], "optionLabels": {"": "PRO-seq", "groseq": "GRO-seq", "ttseq": "TT-seq"}, "hint": "TT-seq has no single-base polymerase signal, so the pausing index is not valid for it; the pipeline notes this in its pausing summary."},
+        {"id": "strand", "type": "select", "label": "Read orientation (proseq.count_strandedness)", "default": "auto", "options": ["auto", "reverse", "forward", "unstranded"], "when": ["input=mapped"], "hint": "Used when counting the mapped reads. reverse: PRO-seq, PRO-cap, TT-seq dUTP; forward: GRO-seq; auto picks one from the library type."},
+        {"id": "padj", "type": "text", "label": "Adjusted p threshold", "numeric": true, "default": "0.01", "min": 0, "max": 1, "hint": "Pipeline default 0.01; written only when changed."},
+        {"id": "log2fc", "type": "text", "label": "log2 fold-change threshold", "numeric": true, "default": "0.6", "min": 0, "hint": "Pipeline default 0.6; written only when changed."},
+        {"id": "spike", "type": "checkbox", "label": "Spike-in normalisation (spikein.enabled)", "default": false, "hint": "The default for PRO-seq is on, but a new project has it off so check passes before you choose how to scale. Choose below where the spike-in reads are."},
+        {"id": "spike_strategy", "type": "select", "label": "Where the spike-in reads are (spikein.strategy)", "default": "auto", "options": ["auto", "combined", "separate_runs"], "when": ["spike"], "optionLabels": {"auto": "auto (a combined genome such as hg38_dm6 counts them in the map BAMs)", "combined": "combined genome (in the map BAMs)", "separate_runs": "a separate alignment (needs a size-factor file)"}},
+        {"id": "size_factor_file", "type": "text", "label": "Size-factor file", "wide": true, "when": ["size_file_needed"], "hint": "Absolute path; columns sample and size_factor (the sample's spike-in reads divided by the geometric mean over the samples). Written to spikein.size_factor_file."},
+        {"id": "tre", "type": "select", "label": "Differential enhancers and promoters (proseq.run_tre_analysis)", "default": "auto", "options": ["auto", "true", "false"], "optionLabels": {"auto": "auto (when the map run has PINTS calls)", "true": "always", "false": "never"}, "when": ["input=mapped"]},
+        {"id": "tracks", "type": "checkbox", "label": "Also draw signal tracks and metaplots (tracks) afterwards", "default": false, "hint": "A separate Slurm job that needs the finished analysis."}
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": "Advanced (optional)",
+      "collapsible": true,
+      "summary": "Minimum counts, pausing and counting windows, replicate check, Slurm account and partition, run name, a dry run only. Empty or unchanged fields change nothing.",
+      "fields": [
+        {"id": "min_total_counts", "type": "text", "label": "Minimum total counts (analysis.min_total_counts)", "numeric": true, "default": "10", "integer": true, "min": 0, "hint": "Pipeline default 10; written only when changed."},
+        {"id": "tss_up", "type": "text", "label": "Pausing window: bp before the TSS (proseq.tss_window_upstream)", "numeric": true, "default": "50", "integer": true, "min": 0},
+        {"id": "tss_down", "type": "text", "label": "Pausing window: bp after the TSS (proseq.tss_window_downstream)", "numeric": true, "default": "300", "integer": true, "min": 0},
+        {"id": "body_start", "type": "text", "label": "Gene body starts this many bp after the TSS (proseq.body_start_bp)", "numeric": true, "default": "1000", "integer": true, "min": 0, "hint": "At least the pausing window's downstream length."},
+        {"id": "min_mapq", "type": "text", "label": "Minimum mapping quality when counting (proseq.count_min_mapq)", "numeric": true, "default": "10", "integer": true, "min": 0, "when": ["input=mapped"], "hint": "Drops multi-mapping reads."},
+        {"id": "skip_dup", "type": "checkbox", "label": "Do not count duplicate reads (proseq.count_skip_duplicates)", "default": false, "when": ["input=mapped"], "hint": "Without UMIs, PRO-seq duplicates at pause sites are mostly real signal, so the default counts them."},
+        {"id": "rep_check", "type": "checkbox", "label": "Replicate check (proseq.replicate_check)", "default": true, "hint": "Also tests replicates of one group against each other and reports the share of genes called."},
+        {"id": "spike_alias", "type": "text", "label": "Spike-in genome alias (spikein.spike_alias)", "default": "dm6", "when": ["spike"], "hint": "Pipeline default dm6."},
+        {"id": "account", "type": "text", "label": "Slurm account (optional)", "hint": "Written to project.slurm_account."},
+        {"id": "partition", "type": "text", "label": "Slurm partition (optional)", "hint": "Written to slurm.partition."},
+        {"id": "run_name", "type": "text", "label": "Run name", "hint": "Names the folder under results/; empty names it after the comparisons."},
+        {"id": "dry_run", "type": "checkbox", "label": "Dry run only: write the job scripts, submit nothing", "default": false}
+      ]
+    }
+  ],
+  "config": {"genome": {"key": "references.reference_alias"}, "organism": {"key": "references.organism"}, "orgdb": {"key": "references.orgdb_package"}, "nascent": {"key": "proseq.assay_type"}, "strand": {"key": "proseq.count_strandedness"}, "tss_matrix": {"key": "proseq.tss_count_matrix"}, "padj_num": {"key": "analysis.padj_threshold"}, "log2fc_num": {"key": "analysis.log2fc_threshold"}, "spike_strategy": {"key": "spikein.strategy"}, "size_factor_file": {"key": "spikein.size_factor_file"}, "spike_alias": {"key": "spikein.spike_alias"}, "min_total_counts_num": {"key": "analysis.min_total_counts"}, "tss_up_num": {"key": "proseq.tss_window_upstream"}, "tss_down_num": {"key": "proseq.tss_window_downstream"}, "body_start_num": {"key": "proseq.body_start_bp"}, "min_mapq_num": {"key": "proseq.count_min_mapq"}, "account": {"key": "project.slurm_account"}, "partition": {"key": "slurm.partition"}},
+  "session": [
+    {"comment": "Every session: activate the lab environment"},
+    {"words": ["conda", "activate", "lab_pipelines"]}
+  ],
+  "installLines": [
+    {
+      "words": [
+        "git",
+        "clone",
+        "https://github.com/Shechterlab/lab_pipelines.git",
+        "&&",
+        "cd",
+        "lab_pipelines",
+        "&&",
+        "bash",
+        "setup.sh",
+        "--only",
+        "proseq"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "proseq",
+      "blocks": [
+        {"title": "create the project", "when": ["new_project", "input=matrix"], "lines": [{"words": ["lab-proseq", "init", {"flag": "--project-dir", "value": "project"}, {"flag": "--name", "value": "proj_name", "when": ["proj_name"]}]}, {"comment": "init writes inputs/project_config.yaml and header-only sample, metadata and comparison files. Skip this step when the project folder already exists (the Map reads page made it)."}]},
+        {"title": "write the sample table and comparisons", "when": ["meta_has"], "lines": [{"notes": "meta_notes"}, {"comment": "inputs/metadata.csv is the sample table analyze reads. Its sample names must be the samplesheet's (and the count matrix's columns, if you give one). This replaces the file the Map reads page or init wrote."}, {"heredoc": {"target": [{"value": "project", "suffix": "/inputs/metadata.csv"}], "body": "meta_lines"}}, {"notes": "con_notes"}, {"comment": "inputs/contrasts.csv holds your comparisons (id, variable, reference, target); analyze reads it.", "when": ["con_has"]}, {"heredoc": {"target": [{"value": "project", "suffix": "/inputs/contrasts.csv"}], "body": "con_lines"}, "when": ["con_has"]}, {"comment": "Add comparisons in section 3 to write inputs/contrasts.csv too: analyze needs at least one.", "when": ["!con_has"]}]},
+        {"title": "sample table and comparisons stay as they are", "when": ["!meta_has"], "lines": [{"comment": "No samples in section 3: inputs/metadata.csv and inputs/contrasts.csv are left as they are in the project (the Map reads page writes them from its own table). analyze needs at least one comparison in contrasts.csv."}]},
+        {"title": "point the config at your genome and settings", "when": ["cfg_any"], "lines": [{"comment": "lab-proseq has no `config set`: this edits inputs/project_config.yaml in place (comments kept; a missing key is added to its section)."}, {"comment": "The genome must be the one you mapped with: the analysis reads references.reference_alias, not the map step's --genome.", "when": ["genome_changed"]}, {"comment": "Spike-in on without a combined genome or a size-factor file: check stops until you set one of them (spikein.size_factor_file, or map to hg38_dm6).", "when": ["size_file_needed", "!size_factor_file"]}, {"heredoc": {"words": ["python3", "-", {"value": "project", "suffix": "/inputs/project_config.yaml"}, {"prefix": "references.reference_alias=", "value": "genome", "when": ["genome_changed"]}, {"prefix": "references.organism=", "value": "organism", "when": ["genome_changed"]}, {"prefix": "references.orgdb_package=", "value": "orgdb", "when": ["genome_changed"]}, {"prefix": "proseq.assay_type=", "value": "nascent", "when": ["nascent_changed"]}, {"prefix": "proseq.count_strandedness=", "value": "strand", "when": ["input=mapped", "strand!=auto"]}, {"prefix": "proseq.tss_count_matrix=", "value": "tss_matrix", "when": ["input=matrix", "tss_matrix"]}, {"prefix": "analysis.padj_threshold:=", "value": "padj_num", "when": ["padj_changed"]}, {"prefix": "analysis.log2fc_threshold:=", "value": "log2fc_num", "when": ["log2fc_changed"]}, {"text": "spikein.enabled:=true", "when": ["spike"]}, {"prefix": "spikein.strategy=", "value": "spike_strategy", "when": ["spike", "spike_strategy!=auto"]}, {"prefix": "spikein.size_factor_file=", "value": "size_factor_file", "when": ["size_file_needed", "size_factor_file"]}, {"prefix": "spikein.spike_alias=", "value": "spike_alias", "when": ["spike", "spike_alias_changed"]}, {"text": "proseq.run_tre_analysis:=true", "when": ["input=mapped", "tre=true"]}, {"text": "proseq.run_tre_analysis:=false", "when": ["input=mapped", "tre=false"]}, {"prefix": "analysis.min_total_counts:=", "value": "min_total_counts_num", "when": ["min_total_counts_changed"]}, {"prefix": "proseq.tss_window_upstream:=", "value": "tss_up_num", "when": ["tss_up_changed"]}, {"prefix": "proseq.tss_window_downstream:=", "value": "tss_down_num", "when": ["tss_down_changed"]}, {"prefix": "proseq.body_start_bp:=", "value": "body_start_num", "when": ["body_start_changed"]}, {"prefix": "proseq.count_min_mapq:=", "value": "min_mapq_num", "when": ["input=mapped", "min_mapq_changed"]}, {"text": "proseq.count_skip_duplicates:=true", "when": ["input=mapped", "skip_dup"]}, {"text": "proseq.replicate_check:=false", "when": ["!rep_check"]}, {"prefix": "project.slurm_account=", "value": "account", "when": ["account"]}, {"prefix": "slurm.partition=", "value": "partition", "when": ["partition"]}], "delimiter": "PY", "bodyText": ["import os, re, sys", "path = sys.argv[1]", "lines = open(path, encoding='utf-8').read().split('\\n')", "def show(value, raw):", "    if raw:", "        return value", "    if value.startswith('~'):", "        value = os.path.expanduser(value)", "    plain = re.fullmatch(r'[A-Za-z0-9_.-]+', value) and not re.fullmatch(r'(?i)true|false|yes|no|on|off|null|[-+]?[0-9.]+(e[-+]?[0-9]+)?', value)", "    return value if plain else \"'\" + value.replace(\"'\", \"''\") + \"'\"", "def end_of(j, ind):", "    for k in range(j + 1, len(lines)):", "        t = lines[k]", "        if t.strip() and not t.lstrip().startswith('#') and len(t) - len(t.lstrip()) <= ind:", "            return k", "    return len(lines)", "for arg in sys.argv[2:]:", "    dotted, value = arg.split('=', 1)", "    raw = dotted.endswith(':')", "    parts = dotted.rstrip(':').split('.')", "    text = show(value, raw)", "    lo, hi, ind = 0, len(lines), 0", "    for depth, part in enumerate(parts):", "        last = depth == len(parts) - 1", "        found = None", "        for j in range(lo, hi):", "            found = re.match(' {%d}%s:(.*)$' % (ind, re.escape(part)), lines[j])", "            if found:", "                break", "        if found:", "            if last:", "                comment = re.match(r'\\s*[^#]*?(\\s+#.*)?$', found.group(1)).group(1) or ''", "                lines[j] = ' ' * ind + part + ': ' + text + comment", "                break", "            if found.group(1).strip() == '{}':", "                lines[j] = ' ' * ind + part + ':'", "        else:", "            if depth == 0:", "                while lines and not lines[-1].strip():", "                    lines.pop()", "                lines.append('')", "                j = len(lines)", "            else:", "                j = lo", "            lines.insert(j, ' ' * ind + part + (': ' + text if last else ':'))", "            if last:", "                break", "        hi = end_of(j, ind)", "        lo = j + 1", "        body = [t for t in lines[lo:hi] if t.strip() and not t.lstrip().startswith('#')]", "        ind = len(body[0]) - len(body[0].lstrip()) if body else ind + 2", "open(path, 'w', encoding='utf-8').write('\\n'.join(lines).rstrip('\\n') + '\\n')"]}}]},
+        {"title": "check the project", "lines": [{"words": ["lab-proseq", "check", {"flag": "--project-dir", "value": "project"}, {"flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml"}, {"flag": "--count-matrix", "value": "count_matrix", "when": ["use_matrix"]}]}, {"comment": "check stops with an [ERROR] line for anything that is wrong (a missing file, a sample that is not in the metadata, a value that is still EDIT_...). Fix it and run check again before going on."}]},
+        {"title": "run the analysis (dry run first, then submit)", "lines": [{"words": ["lab-proseq", "analyze", {"flag": "--project-dir", "value": "project"}, {"flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml"}, {"flag": "--count-matrix", "value": "count_matrix", "when": ["use_matrix"]}, {"flag": "--run-name", "value": "run_name", "when": ["run_name"]}, "--dry-run"]}, {"words": ["lab-proseq", "analyze", {"flag": "--project-dir", "value": "project"}, {"flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml"}, {"flag": "--count-matrix", "value": "count_matrix", "when": ["use_matrix"]}, {"flag": "--run-name", "value": "run_name", "when": ["run_name"]}], "when": ["!dry_run"]}, {"comment": "Dry run only: the job scripts are written under results/, nothing is submitted. Untick the dry run to get the submit, status and report lines.", "when": ["dry_run"]}]},
+        {"title": "wait for the jobs", "when": ["!dry_run"], "lines": [{"comment": "analyze submits Slurm jobs (global QC, then one per comparison, after the count job). Repeat status until every comparison shows as finished."}, {"words": ["lab-proseq", "status", {"flag": "--project-dir", "value": "project"}, {"flag": "--stage", "text": "analyze"}]}]},
+        {"title": "signal tracks and metaplots (after the analysis has finished)", "when": ["!dry_run", "tracks"], "lines": [{"comment": "tracks is a separate Slurm job (deepTools and pyGenomeTracks) and needs the analysis above to have finished."}, {"words": ["lab-proseq", "tracks", {"flag": "--project-dir", "value": "project"}, {"flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml"}, {"flag": "--analyze-run", "value": "run_name", "when": ["run_name"]}, "--dry-run"]}, {"words": ["lab-proseq", "tracks", {"flag": "--project-dir", "value": "project"}, {"flag": "--config", "value": "project", "suffix": "/inputs/project_config.yaml"}, {"flag": "--analyze-run", "value": "run_name", "when": ["run_name"]}]}]},
+        {"title": "write the report", "when": ["!dry_run"], "lines": [{"comment": "Once status shows every comparison finished: report.html (figures, tables, thresholds) and figures.tsv are written into the run folder under results/. report reads the newest run, or the one named by --run-name."}, {"words": ["lab-proseq", "report", {"flag": "--project-dir", "value": "project"}, {"flag": "--run-name", "value": "run_name", "when": ["run_name"]}]}]},
+        {"title": "if something stops (leave these commented until needed)", "when": ["!dry_run"], "lines": [{"asComment": true, "words": ["lab-proseq", "status", {"flag": "--project-dir", "value": "project"}, "--verbose"]}, {"asComment": true, "words": ["lab-proseq", "next", {"flag": "--project-dir", "value": "project"}]}, {"comment": "next says what to run now and why (waiting, a failure, the report); status --verbose shows the failed steps."}, {"asComment": true, "words": ["lab-proseq", "resume", {"flag": "--project-dir", "value": "project"}]}, {"comment": "resume resubmits only the jobs that did not finish; finished and queued jobs are kept."}, {"asComment": true, "words": ["lab-proseq", "logs", {"flag": "--project-dir", "value": "project"}, "--latest"]}, {"asComment": true, "words": ["lab-proseq", "cancel", {"flag": "--project-dir", "value": "project"}]}]},
+        {"title": "to join this with other assays", "when": ["!dry_run"], "lines": [{"comment": "RNA-seq stability classes, pausing against RNA changes and the multi-assay gene evidence are made by lab-integrate: use the Integrate page once this run has finished."}]}
+      ]
+    }
+  ]
+}

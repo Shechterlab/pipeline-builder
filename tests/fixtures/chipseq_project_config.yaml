@@ -1,0 +1,51 @@
+# project_config.yaml — ChIP-seq / CUT&RUN / CUT&Tag analysis
+#
+# assay_type selects the nf-core pipeline (nf-core/chipseq or nf-core/cutandrun)
+# and the peak-calling defaults.
+
+project:
+  name: my_chipseq
+
+# ── Assay type ───────────────────────────────────────────────────────────────
+# chipseq    — standard ChIP-seq (nf-core/chipseq, MACS2 broad/narrow peaks)
+# cutandrun  — CUT&RUN (nf-core/cutandrun, SEACR by default, spike-in common)
+# cuttag     — CUT&Tag (nf-core/cutandrun, as CUT&RUN)
+assay_type: chipseq
+
+# ── Organism ─────────────────────────────────────────────────────────────────
+references:
+  # the refgenie folder comes from the site config (configs/sites/<site>.yaml)
+  reference_alias: hg38
+  organism: human
+  orgdb_package: org.Hs.eg.db
+
+# ── Peak calling ─────────────────────────────────────────────────────────────
+# Unset values default to the assay's (configs/defaults.yaml assay_defaults).
+peaks:
+  mode: broad                # narrow | broad (broad histone marks like H3K27me3 use broad)
+  # caller: seacr            # CUT&RUN / CUT&Tag only (nf-core/cutandrun --peakcaller): seacr | macs2
+
+# ── Analysis thresholds ──────────────────────────────────────────────────────
+analysis:
+  padj_threshold: 0.01
+  log2fc_threshold: 0.6
+  motif_enrichment:
+    enabled: true            # HOMER, when findMotifsGenome.pl is installed
+
+# ── Spike-in (common for CUT&RUN/CUT&Tag) ───────────────────────────────────
+# nf-core/cutandrun --normalisation_mode Spikein (its normalised tracks). The
+# differential test's size factors (columns: sample, size_factor = spike-in reads
+# / geometric mean over the samples in the test) come from the spike-in alignment
+# logs of the map run: `analyze` builds the file unless size_factor_file is set.
+# With no factors (no logs found) the test uses DESeq2 median-of-ratios.
+spikein:
+  enabled: false             # set true for CUT&RUN / CUT&Tag with a spike-in
+  strategy: separate_runs
+  spike_alias: K12-MG1655    # E. coli, nf-core/cutandrun's default spike-in genome
+  # size_factor_file: spikein_size_factors.tsv
+
+slurm:
+  # partition: <name>   # the site config (configs/sites/<site>.yaml) sets it; set it here only to differ
+
+runtime:
+  conda_env: lab_chipseq

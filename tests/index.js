@@ -4,3 +4,4 @@
 import('./check_spec.mjs');
 import('./check_map.mjs');
 import('./check_samples.mjs');
+import('./check_analysis.mjs');

@@ -1,0 +1,580 @@
+{
+  "pipeline": "lab-integrate",
+  "version": "0.9.0",
+  "subcommands": {
+    "init": {
+      "help": "Create an integration project scaffold",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": null,
+          "required": true,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--name"
+          ],
+          "dest": "name",
+          "choices": null,
+          "default": "",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        }
+      ]
+    },
+    "check": {
+      "help": "Resolve layers and report IDs, power and missing inputs",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--config"
+          ],
+          "dest": "config",
+          "choices": null,
+          "default": null,
+          "help": "integration config (default: <project-dir>/inputs/integrate_config.yaml)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        }
+      ]
+    },
+    "run": {
+      "help": "Submit gene-evidence integration (and PRO×RNA modules) per contrast",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--config"
+          ],
+          "dest": "config",
+          "choices": null,
+          "default": null,
+          "help": "integration config (default: <project-dir>/inputs/integrate_config.yaml)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--contrast"
+          ],
+          "dest": "contrast",
+          "choices": null,
+          "default": "",
+          "help": "Only this contrast ID",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run-name"
+          ],
+          "dest": "run_name",
+          "choices": null,
+          "default": "",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--dry-run"
+          ],
+          "dest": "dry_run",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "turnover": {
+      "help": "Approximate half-life from synthesis vs steady-state RNA levels",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--config"
+          ],
+          "dest": "config",
+          "choices": null,
+          "default": null,
+          "help": "integration config (default: <project-dir>/inputs/integrate_config.yaml)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--entries"
+          ],
+          "dest": "entries",
+          "choices": null,
+          "default": null,
+          "help": "CSV with columns: id,synthesis_result,steady_state_result[,turnover_classes,synthesis_n_reference,synthesis_n_target,steady_state_n_reference,steady_state_n_target]",
+          "required": true,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run-name"
+          ],
+          "dest": "run_name",
+          "choices": null,
+          "default": "",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--dry-run"
+          ],
+          "dest": "dry_run",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "report": {
+      "help": "figures.tsv, report.html and methods.md for a finished run",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run-name"
+          ],
+          "dest": "run_name",
+          "choices": null,
+          "default": "",
+          "help": "Default: the newest integrate run",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--output"
+          ],
+          "dest": "output",
+          "choices": null,
+          "default": null,
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--no-plots"
+          ],
+          "dest": "no_plots",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "status": {
+      "help": "Summarize integration run status",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--all"
+          ],
+          "dest": "all",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "dest": "json",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--verbose",
+            "-v"
+          ],
+          "dest": "verbose",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "next": {
+      "help": "What to run next, and why: from the project's state, or its newest run (waiting, a failure, the report)",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": "run name (default: the most recent run)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        }
+      ]
+    },
+    "resume": {
+      "help": "Resubmit only the jobs of a run that did not finish (finished and still-queued jobs are kept)",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--stage"
+          ],
+          "dest": "stage",
+          "choices": [
+            "analyze"
+          ],
+          "default": "analyze",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": "run name (default: the most recent run)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--dry-run"
+          ],
+          "dest": "dry_run",
+          "choices": null,
+          "default": false,
+          "help": "show what would be resubmitted",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--rerun"
+          ],
+          "dest": "rerun",
+          "choices": null,
+          "default": "",
+          "help": "comma-separated jobs to rerun even though they finished (the job names `next` and `status` show); jobs after them rerun too",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        }
+      ]
+    },
+    "logs": {
+      "help": "Locate or follow run-specific logs",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--stage"
+          ],
+          "dest": "stage",
+          "choices": [
+            "analyze"
+          ],
+          "default": "analyze",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": "run name (default: the most recent run)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--follow"
+          ],
+          "dest": "follow",
+          "choices": null,
+          "default": false,
+          "help": "tail the logs until interrupted",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--stderr"
+          ],
+          "dest": "stderr",
+          "choices": null,
+          "default": false,
+          "help": "only the standard error log",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--nextflow"
+          ],
+          "dest": "nextflow",
+          "choices": null,
+          "default": false,
+          "help": "only the Nextflow log (map runs)",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--latest"
+          ],
+          "dest": "latest",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "cancel": {
+      "help": "Cancel every queued/running Slurm job of a run (default: the latest)",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--stage"
+          ],
+          "dest": "stage",
+          "choices": [
+            "analyze"
+          ],
+          "default": "analyze",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": "run name (default: the most recent run)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--latest"
+          ],
+          "dest": "latest",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--delete"
+          ],
+          "dest": "delete",
+          "choices": null,
+          "default": false,
+          "help": "also delete the run's output so the run name can be reused",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--yes",
+            "-y"
+          ],
+          "dest": "yes",
+          "choices": null,
+          "default": false,
+          "help": "do not ask for confirmation",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    }
+  }
+}

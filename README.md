@@ -1,12 +1,14 @@
 # Shechter Lab command builders
 
-Three static pages (plain HTML, CSS and JS; no build, no analytics), linked by a small nav in the header ("Map reads" | "RNA-seq analysis" | "Proteomics"):
+Static pages (plain HTML, CSS and JS; no build, no analytics), linked by a small nav in the header ("Map reads" | "RNA-seq analysis" | "ATAC-seq analysis" | "ChIP-seq analysis" | "PRO-seq analysis" | "Proteomics" | "Integrate"):
 
 - `docs/index.html`, the RNA-seq analysis builder (spec `docs/data/rnaseq.json`), described first below.
 - `docs/map.html`, "Mapping · Shechter Lab" (spec `docs/data/map.json`), described under [Map reads](#map-reads).
 - `docs/proteomics.html`, "Proteomics · Shechter Lab" (spec `docs/data/proteomics.json`), described under [Proteomics](#proteomics).
+- `docs/atacseq.html`, `docs/chipseq.html`, `docs/proseq.html` (specs `docs/data/<assay>.json`): the analysis that follows mapping, described under [ATAC-seq, ChIP-seq and PRO-seq analysis](#atac-seq-chip-seq-and-pro-seq-analysis).
+- `docs/integrate.html` (spec `docs/data/integrate.json`), described under [Integrate](#integrate).
 
-All three share the [Samples & comparisons](#samples--comparisons) block.
+The map, RNA-seq, proteomics and the three analysis pages share the [Samples & comparisons](#samples--comparisons) block.
 
 ## RNA-seq analysis builder
 
@@ -25,7 +27,7 @@ Serve `docs/` (GitHub Pages, or `python3 -m http.server -d docs`) and open it. E
   ```
 
   `tests/check_spec.mjs` fails if the page can write a subcommand or flag that is not in `rnaseq_cli.json`, and tests the quoting and which lines appear for which inputs. In lab_pipelines, `python3 scripts/export_cli_options.py --check docs/data/rnaseq_cli.json` says whether the snapshot is stale.
-- After changing `builder.css` or `builder.js`, bump the `?v=` query string (and `BUILDER_VERSION`) in `docs/index.html`, `docs/map.html` and `docs/proteomics.html` (a test checks they agree).
+- After changing `builder.css` or `builder.js`, bump the `?v=` query string (and `BUILDER_VERSION`) in every `docs/*.html` page (a test checks they agree).
 - `docs/data/rnaseq_config_keys.json` is the allow-list of `config set` keys (every `section.key` of the pipeline's config schema, with its type) that the tests check the spec against. Regenerate it from a lab_pipelines checkout when `lab_ngs_core/config.py` changes (run `python3 scripts/export_config_schema.py` there first so `schema/rnaseq.schema.json` is current):
 
   ```bash
@@ -57,7 +59,7 @@ To change it, edit `docs/data/map.json`. Spec additions used by this page (all i
 Regenerate the CLI snapshots from a lab_pipelines checkout, then run the tests:
 
 ```bash
-for p in rnaseq atacseq chipseq proseq proteomics; do
+for p in rnaseq atacseq chipseq proseq proteomics integrate; do
   python3 /path/to/lab_pipelines/scripts/export_cli_options.py --pipeline $p --out docs/data/${p}_cli.json
 done
 node --test tests/
@@ -100,13 +102,52 @@ State in the address: `s=` (the table: cells joined by `~`, rows by `!`, `%`, `~
 
 What the protein table needs, from `R/run_dep2_analysis.R`: columns `Accession` and `Description` (or `Symbol`), and every column whose name contains an underscore is read as an intensity column (the labels must equal those names), so keep one intensity family in the table. A raw MaxQuant `proteinGroups.txt` names its ID columns `Protein IDs` / `Majority protein IDs` / `Fasta headers`, so (by reading the script, not run on real MaxQuant output) it needs those two columns added or renamed first.
 
+## ATAC-seq, ChIP-seq and PRO-seq analysis
+
+`docs/atacseq.html`, `docs/chipseq.html` and `docs/proseq.html` start where the Map reads page stops and write the `lab-atacseq`, `lab-chipseq` and `lab-proseq` commands from `check` to `report`. One generator shape serves all three (the specs differ in their settings): section 2 "Where you start" is a choice between *Mapped output* (the project the Map reads page set up, nf-core finished: `analyze` takes the newest map run; PRO-seq counts the reads in genes and promoters from the mapped BAMs itself) and *Count matrix* (`--count-matrix`; for PRO-seq a gene-body matrix, plus an optional TSS-window matrix written to `proseq.tss_count_matrix`). With a count matrix the page can first run `init` ("Create the project first"). CUT&RUN and CUT&Tag are mapped by nf-core/cutandrun, which writes no count matrix, so for them the page always asks for a matrix path and writes the README's `featureCounts` recipe as comments.
+
+What each page writes:
+
+- the Samples & comparisons block (section 3): `inputs/metadata.csv` and `inputs/contrasts.csv` when samples are given, otherwise a comment that the files already in the project are used (the Map reads page writes them);
+- a config edit, only when something differs from what `init` wrote: a `python3 - ... <<'PY'` script sets `section.key[.key]` in `inputs/project_config.yaml` (any depth, comments kept, a missing key added under its section; `key=value` writes a string, `key:=value` a number or boolean, which is what the schema types need). These CLIs have no `config set`. The settings: genome (`references.reference_alias`, with the organism and OrgDb package that go with it; analysis reads the config, not the map step's `--genome`), thresholds (`analysis.padj_threshold`, `analysis.log2fc_threshold`), module toggles (ATAC: motif enrichment; ChIP: motif enrichment, spike-in `spikein.enabled`, `spikein.spike_alias`, `spikein.size_factor_file`, and `assay_type`; PRO-seq: library type `proseq.assay_type`, `proseq.count_strandedness`, spike-in with `spikein.strategy` and a size-factor file when the reads are in a separate alignment, `proseq.run_tre_analysis`) and, in Advanced, `analysis.min_total_counts`, `analysis.kmeans_k`, the PRO-seq windows and count filters, Slurm account and partition;
+- `check`, `analyze --dry-run`, `analyze`, `status --stage analyze`, optionally `tracks` (dry run, then submit), `report`, and commented `status --verbose` / `next` / `resume` / `logs` / `cancel` lines. A dry run only stops after the dry-run line.
+
+Each page's `docs/data/<assay>_config_keys.json` lists every key of the pipeline's config schema (with type and enum), made from `schema/<assay>.schema.json` of a lab_pipelines checkout (run `python3 scripts/export_config_schema.py` there first). The generated lists flatten nested sections, unlike the RNA-seq snippet above:
+
+```bash
+python3 - <<'EOF'
+import json
+def flat(props, prefix, out, enums):
+    for k, v in sorted(props.items()):
+        if v.get('type') == 'object' and 'properties' in v: flat(v['properties'], prefix + k + '.', out, enums)
+        else:
+            out[prefix + k] = v['type'] if isinstance(v['type'], str) else '|'.join(v['type'])
+            if 'enum' in v: enums[prefix + k] = v['enum']
+for a in ['atacseq', 'chipseq', 'proseq']:
+    out, enums = {}, {}
+    flat(json.load(open(f'/path/to/lab_pipelines/schema/{a}.schema.json'))['properties'], '', out, enums)
+    json.dump({'pipeline': 'lab-' + a, 'source': f'lab_pipelines/schema/{a}.schema.json', 'keys': out, 'enums': enums}, open(f'docs/data/{a}_config_keys.json', 'w'), indent=1)
+EOF
+```
+
+`tests/fixtures/<assay>_project_config.yaml` is what `lab-<assay> init --project-dir my_<assay>` writes; the tests check it against a fresh `init` (when a lab_pipelines checkout is next to this folder, or `LAB_PIPELINES` points at one), run the edit on it for many states, load the result with the pipeline's own `load_config` (schema validation) and compare the values.
+
+Spec additions used by these pages (all in `builder.js`): top-level `"inputs"` with a section `"radio": "input"` (the first input is the default); `"maps"` (a value looked up from a select, e.g. the OrgDb package of a genome), `"slugs"` (a unique lowercase name from a text field), `"anyOf"` (a named condition that holds when any of its alternatives does; it may use `"flags"`); `"integer": true` on a numeric field; a heredoc with `"template"` (lines with `{id}` for a YAML single-quoted value and `{#id}` for raw text such as a checked number, each with its own `when`); for list fields a derived `<id>_yaml` flow list.
+
+## Integrate
+
+`docs/integrate.html` (spec `docs/data/integrate.json`) writes the `lab-integrate` config and commands for one comparison. Section 3 asks which layers you have (RNA-seq, PRO-seq, proteomics, ATAC-seq, up to two ChIP / CUT&RUN / CUT&Tag marks) and, for each, the analyze run folder (`run:`), the comparison ID in that run when it differs (`contrast_id`), the hours after the perturbation (`timepoint_hours`), for proteomics an equivalence margin, and for a ChIP mark its label and whether it is repressive (`expected_sign: -1`). Section 4 sets `integrate.thresholds.padj` / `log2fc` and `integrate.gene_key`; Advanced has the equivalence margin, the peak windows and GTF, a GMT file, genes for cards, the PRO-seq with RNA-seq module toggle, Slurm account and partition, run name and a dry run.
+
+It writes `lab-integrate init`, then the whole `inputs/integrate_config.yaml` (a heredoc: the contrasts list does not fit a key-by-key edit; only values that differ from `configs/defaults.yaml` are written), `check` (which prints the layer table), `run --dry-run`, `run`, `status`, `report` and the commented `next` / `resume` / `logs` / `cancel` lines. One comparison per page: for several comparisons or a time course, edit the written config (see lab-integrate's README). `docs/data/integrate_cli.json` comes from `export_cli_options.py --pipeline integrate`; `docs/data/integrate_config_keys.json` also holds the allowed contrast and layer keys and the assay names.
+
 ## Tests
 
 `node --test tests/` runs all of these (Node 22; the lab_pipelines-dependent ones are skipped when no checkout is found):
 
+- `tests/check_analysis.mjs`: the four pages above. Every command over many states against the CLI snapshots (including the commented stop lines), every config key against the allow-list (type and enum), unchanged settings write nothing, which lines appear for which inputs, quoting of hostile values, `bash -n`, the config edit on the real `init` config, the written integrate config through `load_config` and `lab-integrate check` on synthetic result tables.
 - `tests/check_spec.mjs`: the RNA-seq analysis page against `rnaseq_cli.json` and `rnaseq_config_keys.json`.
 - `tests/check_map.mjs`: the map page against the four NGS CLI exports, the FASTQ pairing, heredocs and quoting.
 - `tests/check_samples.mjs`: CSV detection (samplesheet, metadata, experimental design, junk, non-CSV, too large), group and replicate derivation, listings to table, comparisons to `contrasts.csv` and the metadata per pipeline (columns checked against `lab_ngs_core` when available, `load_contrasts` run on the output), heredoc quoting of odd names (run through bash), the drag-and-drop and select fallback functions, state in the address and as JSON, the map / RNA-seq / proteomics page flows, proteomics commands against `proteomics_cli.json`, and the config edit against the real `init` config.
-- `tests/cli_model.mjs` is the shared command checker; `tests/index.js` loads the three test files.
+- `tests/cli_model.mjs` is the shared command checker; `tests/index.js` loads the four test files.
 
 In lab_pipelines: `python3 -m pytest lab-rnaseq/tests/test_export_cli_options.py`.
