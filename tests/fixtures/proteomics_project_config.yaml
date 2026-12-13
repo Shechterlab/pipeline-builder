@@ -29,7 +29,7 @@ analysis:
 
 # ── Imputation ───────────────────────────────────────────────────────────────
 imputation:
-  method: GSimp                  # or: knn, bpca_MinProb, RF, etc.
+  method: RF_MinProb             # or: bpca_MinProb, knn_MinProb, RF, GSimp, etc.
 
 # ── Optional: proteins of interest ───────────────────────────────────────────
 # proteins_to_test: /path/to/proteins_to_test.txt   # one protein symbol per line

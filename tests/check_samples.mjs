@@ -513,7 +513,7 @@ test('proteomics config edits: every key is in the config schema with the right 
     assert.ok(k in protKeys, `${k} is not a key of the proteomics config schema (docs/data/proteomics_config_keys.json)`);
     if (protKeys[k] === 'number') assert.ok(Number.isFinite(Number(v)), `${k} ${v}`);
     if (k === 'analysis.significance_column') assert.ok(['padj', 'pvalue'].includes(v));
-    if (k === 'imputation.method') assert.ok(['GSimp', 'MinProb', 'knn', 'bpca', 'RF', 'knn_GSimp', 'bpca_MinProb'].includes(v));
+    if (k === 'imputation.method') assert.ok(['RF_MinProb', 'bpca_MinProb', 'knn_MinProb', 'RF', 'knn', 'bpca', 'MinProb', 'GSimp'].includes(v));
     if (k === 'analysis.fdr_correction') assert.ok(["Strimmer's qvalue(t)", "Strimmer's qvalue(p)", 'BH', "Storey's qvalue"].includes(v));
   }
   for (const c of Object.values(protSpec.config)) assert.ok(keys.has(c.key), `config key ${c.key} is never written`);
@@ -547,7 +547,7 @@ const loadYaml = (file) => {
 test('proteomics config edit: the python edit changes the config init writes, keeps comments, adds missing keys, is idempotent', { skip: haveYaml ? false : 'PyYAML is not installed' }, () => {
   const original = readFileSync(path.join(root, 'tests/fixtures/proteomics_project_config.yaml'), 'utf8');
   const before = loadYaml(path.join(root, 'tests/fixtures/proteomics_project_config.yaml'));
-  assert.equal(before.imputation.method, 'GSimp'); assert.ok(!('significance_column' in before.analysis), 'init does not write significance_column: the edit must add it');
+  assert.equal(before.imputation.method, 'RF_MinProb'); assert.ok(!('significance_column' in before.analysis), 'init does not write significance_column: the edit must add it');
   const st = { protein_data: '/d/it\'s a table.txt', imputation: 'bpca_MinProb', significance: 'pvalue', pvalue: '0.2', log2fc: '1', fdr: "Strimmer's qvalue(p)", account: 'lab acct', partition: 'short' };
   const { cfg, proj, cmd } = editFixture(st);
   const cfgNow = loadYaml(cfg);
@@ -568,7 +568,7 @@ test('proteomics config edit: the python edit changes the config init writes, ke
   const comments = (t) => t.split('\n').filter((l) => /^\s*#/.test(l));
   assert.deepEqual(comments(after).filter((l) => !/partition: <name>/.test(l)), comments(original).filter((l) => !/partition: <name>/.test(l)));
   assert.ok(after.endsWith('\n') && !after.endsWith('\n\n'));
-  assert.match(after, /method: bpca_MinProb   # or: knn, bpca_MinProb, RF, etc\./, 'a trailing comment on the line is kept');
+  assert.match(after, /method: bpca_MinProb +# or: bpca_MinProb, knn_MinProb, RF, GSimp, etc\./, 'a trailing comment on the line is kept');
   // running it again changes nothing
   assert.equal(spawnSync('bash', ['-c', cmd], { cwd: path.dirname(proj), encoding: 'utf8' }).status, 0);
   assert.equal(readFileSync(cfg, 'utf8'), after);
@@ -576,7 +576,7 @@ test('proteomics config edit: the python edit changes the config init writes, ke
   const named = editFixture({ proj_name: 'My "quoted" project' });
   assert.equal(loadYaml(named.cfg).project.name, 'My "quoted" project');
   const dflt = loadYaml(editFixture({}).cfg);
-  assert.equal(dflt.imputation.method, 'GSimp'); assert.ok(!('significance_column' in dflt.analysis));
+  assert.equal(dflt.imputation.method, 'RF_MinProb'); assert.ok(!('significance_column' in dflt.analysis));
   assert.equal(dflt.input.protein_data, '/path/to/proteinGroups.txt');
   // a tilde is expanded by the script (the shell does not expand it after key=)
   const tilde = editFixture({ protein_data: '~/data/pg.txt' });
