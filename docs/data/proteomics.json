@@ -19,7 +19,7 @@
     "columns": "LFQ intensity Ctrl_1\nLFQ intensity Ctrl_2\nLFQ intensity Ctrl_3\nLFQ intensity Treat_1\nLFQ intensity Treat_2\nLFQ intensity Treat_3"
   },
   "flags": {
-    "imp_changed": ["imputation!=GSimp"],
+    "imp_changed": ["imputation!=RF_MinProb"],
     "sig_p": ["significance=pvalue"],
     "sig_changed": ["significance!=padj"],
     "fdr_changed": ["fdr!=Strimmer's qvalue(t)"]
@@ -53,8 +53,8 @@
       "id": "analysis",
       "title": "4. Analysis settings",
       "fields": [
-        { "id": "imputation", "type": "select", "label": "Imputation method", "default": "GSimp", "options": ["GSimp", "MinProb", "knn", "bpca", "RF", "knn_GSimp", "bpca_MinProb"],
-          "hint": "GSimp, MinProb: missing-not-at-random (low abundance). knn, bpca, RF: missing at random. knn_GSimp and bpca_MinProb mix the two (MAR_MNAR)." },
+        { "id": "imputation", "type": "select", "label": "Imputation method", "default": "RF_MinProb", "options": ["RF_MinProb", "bpca_MinProb", "knn_MinProb", "RF", "knn", "bpca", "MinProb", "GSimp"],
+          "hint": "MAR_MNAR methods split the gaps: a protein missing from every replicate of a condition (below detection) gets the second method, every other gap the first. RF_MinProb: random forest + MinProb. A single name uses one method for every gap." },
         { "id": "significance", "type": "select", "label": "Significance column", "default": "padj", "options": ["padj", "pvalue"], "optionLabels": { "padj": "padj (FDR-corrected)", "pvalue": "pvalue (raw, exploratory)" },
           "hint": "With pvalue the calls use the raw p-value cutoff; both columns are always written to the tables." },
         { "id": "padj", "type": "text", "numeric": true, "min": 0, "max": 1, "label": "Adjusted p threshold", "hint": "Pipeline default 0.1; written only when changed.", "default": "0.1", "when": ["!sig_p"] },
