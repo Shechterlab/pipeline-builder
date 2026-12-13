@@ -34,7 +34,7 @@
   }
 
   function defaultState(spec) {
-    var st = { input: 'fastq' };
+    var st = { input: spec.inputs && spec.inputs[0] ? spec.inputs[0].id : 'fastq' };
     allFields(spec).forEach(function (f) {
       if (f.type === 'checkbox') st[f.id] = !!f.default;
       else if (f.type === 'checkgroup') st[f.id] = (f.default || []).slice();
@@ -639,10 +639,11 @@
           d[f.id + '_notes'] = rewrittenNote(ren) ? [rewrittenNote(ren)] : [];
         }
         d[f.id + '_items'] = items; d[f.id + '_list'] = items.join(',');
+        d[f.id + '_yaml'] = '[' + items.map(yamlQuote).join(', ') + ']';
       }
       if (f.numeric) {                                    // a valid number in range: <id>_num; <id>_changed when not the default
         var t = String(st[f.id] || '').trim(), n = Number(t);
-        var ok = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t) && (f.min == null || n >= f.min) && (f.max == null || n <= f.max);
+        var ok = (f.integer ? /^\d+$/ : /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i).test(t) && (f.min == null || n >= f.min) && (f.max == null || n <= f.max);
         d[f.id + '_num'] = ok ? t : '';
         d[f.id + '_changed'] = ok && n !== Number(f.default);
       }
@@ -687,9 +688,22 @@
       }
       d.samples_visible = (spec.samples.showWhen || [[]]).some(function (alt) { return holds(alt, Object.assign({}, st, d)); });
     }
+    // spec "maps": a value looked up from a select (organism package of a genome); "slugs": a lowercase name made from a text field
+    Object.keys(spec.maps || {}).forEach(function (k) {
+      var m = spec.maps[k]; d[k] = (m.values && m.values[String(st[m.from])]) || m.fallback || '';
+    });
+    var taken = (spec.slugReserved || []).slice();
+    Object.keys(spec.slugs || {}).forEach(function (k) {   // unique among the names already taken
+      var sl = String(st[spec.slugs[k][0]] || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || spec.slugs[k][1];
+      while (taken.indexOf(sl) >= 0) sl += '_2';
+      taken.push(sl); d[k] = sl;
+    });
     // spec "flags": named conditions, so a step can say "not (dry run and FASTQ input)"
     var vals = Object.assign({}, st, d);
     Object.keys(spec.flags || {}).forEach(function (k) { d[k] = holds(spec.flags[k], vals); });
+    // spec "anyOf": a condition that holds when any of its alternatives (lists of clauses) holds; may use the flags above
+    var all = Object.assign({}, vals, d);
+    Object.keys(spec.anyOf || {}).forEach(function (k) { d[k] = spec.anyOf[k].some(function (alt) { return holds(alt, all); }); all[k] = d[k]; });
     return d;
   }
 
@@ -753,10 +767,29 @@
     return out.join(' ');
   }
 
+  // a YAML file from template lines: [{ "line": "  id: {cid}", "when": [...] }]; {id} is the value of a field or derived value as a
+  // YAML single-quoted string, {#id} the raw text (numbers and booleans, already checked by the form)
+  function yamlQuote(v) { return "'" + String(v).replace(/'/g, "''") + "'"; }
+  function templateLines(spec, template, r) {
+    var out = [];
+    template.forEach(function (t) {
+      if (!holds(t.when, r.vals)) return;
+      out.push(String(t.line).replace(/\{(#?)(\w+)\}/g, function (m, raw, key) {
+        var v = r.vals[key];
+        if (typeof v === 'boolean' || v == null) v = v ? 'true' : '';
+        v = oneLine(v);
+        if (!v && !raw && spec.placeholders && spec.placeholders[key]) v = spec.placeholders[key];
+        if (v && !raw && /\/$/.test(v) && v.replace(/\/+$/, '')) v = v.replace(/\/+$/, '');
+        return raw ? v : yamlQuote(v);
+      }));
+    });
+    return out;
+  }
+
   // cat > <target> <<'EOF' ... EOF : the quoted delimiter keeps the body literal; the delimiter is made unique among its lines
   // h.words (a command, e.g. python3 - ...) instead of `cat > target`; h.bodyText is a fixed body, h.body the name of a derived list
   function heredocText(spec, h, r) {
-    var body = h.bodyText || r.vals[h.body] || [], delim = h.delimiter || 'EOF';
+    var body = h.bodyText || (h.template ? templateLines(spec, h.template, r) : r.vals[h.body]) || [], delim = h.delimiter || 'EOF';
     while (body.indexOf(delim) >= 0) delim += '_X';
     var head = h.words ? lineText(spec, { words: h.words }, r) : 'cat > ' + lineText(spec, { words: h.target }, r);
     return [head + " <<'" + delim + "'"].concat(body, [delim]).join('\n');

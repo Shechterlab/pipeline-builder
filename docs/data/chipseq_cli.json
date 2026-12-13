@@ -93,6 +93,18 @@
           "required": false,
           "nargs": null,
           "action": "store"
+        },
+        {
+          "flags": [
+            "--count-matrix"
+          ],
+          "dest": "count_matrix",
+          "choices": null,
+          "default": null,
+          "help": "count matrix analyze will read (--count-matrix): the sample sheet is then not needed and the matrix is checked instead",
+          "required": false,
+          "nargs": null,
+          "action": "store"
         }
       ]
     },
@@ -707,6 +719,279 @@
           "choices": null,
           "default": false,
           "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "next": {
+      "help": "What to run next, and why: from the project's state, or its newest run (waiting, a failure, the report)",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": "run name (default: the most recent run)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        }
+      ]
+    },
+    "resume": {
+      "help": "Resubmit only the jobs of a run that did not finish (finished and still-queued jobs are kept)",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--stage"
+          ],
+          "dest": "stage",
+          "choices": [
+            "analyze"
+          ],
+          "default": "analyze",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": "run name (default: the most recent run)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--dry-run"
+          ],
+          "dest": "dry_run",
+          "choices": null,
+          "default": false,
+          "help": "show what would be resubmitted",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--rerun"
+          ],
+          "dest": "rerun",
+          "choices": null,
+          "default": "",
+          "help": "comma-separated jobs to rerun even though they finished (the job names `next` and `status` show); jobs after them rerun too",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        }
+      ]
+    },
+    "logs": {
+      "help": "Locate or follow run-specific logs",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--stage"
+          ],
+          "dest": "stage",
+          "choices": [
+            "analyze",
+            "fetch",
+            "map",
+            "tracks"
+          ],
+          "default": "analyze",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": "run name (default: the most recent run)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--follow"
+          ],
+          "dest": "follow",
+          "choices": null,
+          "default": false,
+          "help": "tail the logs until interrupted",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--stderr"
+          ],
+          "dest": "stderr",
+          "choices": null,
+          "default": false,
+          "help": "only the standard error log",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--nextflow"
+          ],
+          "dest": "nextflow",
+          "choices": null,
+          "default": false,
+          "help": "only the Nextflow log (map runs)",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--latest"
+          ],
+          "dest": "latest",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        }
+      ]
+    },
+    "cancel": {
+      "help": "Cancel every queued/running Slurm job of a run (default: the latest)",
+      "options": [
+        {
+          "flags": [
+            "--project-dir"
+          ],
+          "dest": "project_dir",
+          "choices": null,
+          "default": null,
+          "help": "project folder (default: the current folder)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--stage"
+          ],
+          "dest": "stage",
+          "choices": [
+            "analyze",
+            "fetch",
+            "map",
+            "tracks"
+          ],
+          "default": "analyze",
+          "help": null,
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--run"
+          ],
+          "dest": "run",
+          "choices": null,
+          "default": "",
+          "help": "run name (default: the most recent run)",
+          "required": false,
+          "nargs": null,
+          "action": "store"
+        },
+        {
+          "flags": [
+            "--latest"
+          ],
+          "dest": "latest",
+          "choices": null,
+          "default": false,
+          "help": null,
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--delete"
+          ],
+          "dest": "delete",
+          "choices": null,
+          "default": false,
+          "help": "also delete the run's output so the run name can be reused",
+          "required": false,
+          "nargs": 0,
+          "action": "store_true"
+        },
+        {
+          "flags": [
+            "--yes",
+            "-y"
+          ],
+          "dest": "yes",
+          "choices": null,
+          "default": false,
+          "help": "do not ask for confirmation",
           "required": false,
           "nargs": 0,
           "action": "store_true"

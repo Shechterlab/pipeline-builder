@@ -488,11 +488,12 @@ test('output groups commands under numbered "# step" lines, comments stay commen
 });
 
 // ---------------------------------------------------------------- 5. the pages
-test('both pages carry the nav "Map reads" | "RNA-seq analysis" | "Proteomics", the right one marked current, and the same asset version', () => {
+const NAV_REST = '<a href="atacseq.html">ATAC-seq analysis</a> <a href="chipseq.html">ChIP-seq analysis</a> <a href="proseq.html">PRO-seq analysis</a> <a href="proteomics.html">Proteomics</a> <a href="integrate.html">Integrate</a>';
+test('map and RNA-seq pages carry the shared nav, the right one marked current, and the same asset version', () => {
   const index = readFileSync(path.join(root, 'docs/index.html'), 'utf8'), map = readFileSync(path.join(root, 'docs/map.html'), 'utf8');
   const nav = (h) => /<nav class="site-nav"[^>]*>([\s\S]*?)<\/nav>/.exec(h)[1].replace(/\s+/g, ' ').trim();
-  assert.equal(nav(index), '<a href="map.html">Map reads</a> <a href="./" aria-current="page">RNA-seq analysis</a> <a href="proteomics.html">Proteomics</a>');
-  assert.equal(nav(map), '<a href="map.html" aria-current="page">Map reads</a> <a href="./">RNA-seq analysis</a> <a href="proteomics.html">Proteomics</a>');
+  assert.equal(nav(index), '<a href="map.html">Map reads</a> <a href="./" aria-current="page">RNA-seq analysis</a> ' + NAV_REST);
+  assert.equal(nav(map), '<a href="map.html" aria-current="page">Map reads</a> <a href="./">RNA-seq analysis</a> ' + NAV_REST);
   assert.match(map, /<title>Mapping · Shechter Lab<\/title>/);
   assert.match(map, /window\.BUILDER_SPEC = 'data\/map\.json'/);
   assert.ok(!/BUILDER_SPEC/.test(index));

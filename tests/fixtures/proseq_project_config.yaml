@@ -1,0 +1,47 @@
+# project_config.yaml — PRO-seq / GRO-seq / TT-seq analysis
+#
+# Upstream processing: nf-core/nascent (`lab-proseq map`), or a count
+# matrix from your own alignment and counting (e.g. proseq2.0 + NRSA;
+# dREG for enhancers) given to `lab-proseq analyze --count-matrix`.
+
+project:
+  name: my_proseq
+
+references:
+  organism: human
+
+# ── PRO-seq specific ─────────────────────────────────────────────────────────
+proseq:
+  tss_count_matrix: ''           # TSS-proximal count matrix from NRSA
+  body_count_matrix: ''          # Gene body count matrix from NRSA
+
+# ── Spike-in normalization ───────────────────────────────────────────────────
+# Off here so `check` passes on a new project. To turn it on, use one of:
+#   - a combined genome (references.reference_alias such as hg38_dm6): set
+#     enabled: true and strategy: combined; the count step makes the size
+#     factors from the spike-in reads of the map BAMs.
+#   - a separate spike-in alignment: set enabled: true, strategy:
+#     separate_runs and size_factor_file: /path/to/size_factors.tsv
+#     (columns sample, size_factor).
+spikein:
+  enabled: false
+  # strategy: combined         # or separate_runs (needs size_factor_file)
+  # spike_alias: dm6
+  # size_factor_file: ''
+
+analysis:
+  padj_threshold: 0.01
+  log2fc_threshold: 0.6
+  abundance_heatmap_top_genes: 50
+
+# ── Integration with RNA-seq (optional) ──────────────────────────────────────
+# To run stability analysis, point to the matching RNA-seq DESeq2 result:
+# integration:
+#   rnaseq_result: /path/to/lab-rnaseq/results/<run>/contrasts/KO_vs_WT/deseq2/KO_vs_WT_deseq2_results.tsv.gz
+#   proseq_result: ''  # auto-filled from this run
+
+slurm:
+  # partition: <name>   # the site config (configs/sites/<site>.yaml) sets it; set it here only to differ
+
+runtime:
+  conda_env: lab_proseq

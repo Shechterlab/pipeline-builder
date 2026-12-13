@@ -1,0 +1,28 @@
+project:
+  name: my_atacseq
+  slurm_account: ''
+references:
+  # the refgenie folder comes from the site config (configs/sites/<site>.yaml)
+  reference_alias: hg38
+  orgdb_package: org.Hs.eg.db
+  gene_id_type: ENSEMBL
+analysis:
+  padj_threshold: 0.01
+  log2fc_threshold: 0.6
+  min_total_counts: 10
+  kmeans_k: 5
+  peak_mode: narrow          # narrow | broad (MACS2 peaks of nf-core/atacseq)
+  motif_enrichment:
+    enabled: false           # true: HOMER motifs of open/closed peaks (needs the genome FASTA)
+figures:
+  formats: [pdf, png]
+  dpi: 300
+slurm:
+  # partition: <name>   # the site config (configs/sites/<site>.yaml) sets it; set it here only to differ
+runtime:
+  # conda_init (how jobs start conda) comes from the site config
+  conda_env: lab_atacseq
+  # nfcore_profile (singularity, apptainer, docker, ...) comes from the site config
+
+nfcore:
+  atacseq_version: ''
