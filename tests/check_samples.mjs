@@ -652,3 +652,15 @@ test('with a table and comparisons, every command of the map and RNA-seq pages i
   // the new heredoc form for commands (python3 - ... <<'PY') is bash-valid and keeps the delimiter unique
   assert.equal(spawnSync('bash', ['-n'], { input: text(protSpec, { project: '/p' }), encoding: 'utf8' }).status, 0);
 });
+
+test('comparisons: a reference that crosses a group part (Cyto vs Nuc) is flagged with the matching control', () => {
+  const groups = ['Vehicle.Mock.Cyto', 'Vehicle.Mock.Nuc', 'DrugA.1uM.Cyto', 'DrugA.1uM.Nuc', 'DrugB_1uM_Cyto'];
+  assert.deepEqual(B.crossedReference('DrugA.1uM.Cyto', 'Vehicle.Mock.Nuc', groups),
+    { swap: ['Nuc', 'Cyto'], suggest: 'Vehicle.Mock.Cyto' });
+  assert.equal(B.crossedReference('DrugA.1uM.Cyto', 'Vehicle.Mock.Cyto', groups), null);
+  assert.equal(B.crossedReference('DrugA.1uM.Nuc', 'Vehicle.Mock.Nuc', groups), null);
+  // no matching group: nothing to suggest
+  assert.equal(B.crossedReference('DrugB_1uM_Cyto', 'Vehicle.Mock.Nuc', ['DrugB_1uM_Cyto', 'Vehicle.Mock.Nuc']), null);
+  // simple two-group designs are never flagged
+  assert.equal(B.crossedReference('KO', 'WT', ['KO', 'WT']), null);
+});

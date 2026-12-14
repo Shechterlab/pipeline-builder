@@ -525,6 +525,21 @@
     });
     return { comps: cur, error: added ? '' : 'Every group is already compared with ' + reference + '.', added: added };
   }
+  // a reference that differs from the target in a part another group would match (one fraction vs another):
+  // { swap: ['Nuc', 'Cyto'], suggest: 'Vehicle.Mock.Cyto' } when such a group exists, else null
+  function crossedReference(target, reference, groups) {
+    var parts = function (g) { return String(g).split(/[._\-\s]+/).filter(Boolean); };
+    var t = parts(target), r = parts(reference);
+    var rOnly = r.filter(function (x) { return t.indexOf(x) < 0; }), tOnly = t.filter(function (x) { return r.indexOf(x) < 0; });
+    for (var i = 0; i < rOnly.length; i++) {
+      for (var j = 0; j < tOnly.length; j++) {
+        var re = new RegExp('(^|[._\\-\\s])' + rOnly[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[._\\-\\s])');
+        var cand = String(reference).replace(re, function (m, sep) { return sep + tOnly[j]; });
+        if (cand !== reference && cand !== target && groups.indexOf(cand) >= 0) return { swap: [rOnly[i], tOnly[j]], suggest: cand };
+      }
+    }
+    return null;
+  }
   function removeComparison(comps, i) { return comps.filter(function (c, j) { return j !== i; }); }
   // an edited id; empty (or the automatic one) goes back to automatic
   function setComparisonId(comps, i, id) {
@@ -904,7 +919,7 @@
     splitSample: splitSample, labelStem: labelStem, parseCsv: parseCsv, checkCsvFile: checkCsvFile, samplesFromCsv: samplesFromCsv,
     rowsFromFastqListing: rowsFromFastqListing, parseColumnNames: parseColumnNames, rowsFromColumnNames: rowsFromColumnNames,
     mergeListing: mergeListing, groupsOf: groupsOf, metadataLines: metadataLines, contrastLines: contrastLines,
-    comparisonId: comparisonId, resolveComparisons: resolveComparisons, addComparison: addComparison, allVsReference: allVsReference,
+    comparisonId: comparisonId, crossedReference: crossedReference, resolveComparisons: resolveComparisons, addComparison: addComparison, allVsReference: allVsReference,
     removeComparison: removeComparison, setComparisonId: setComparisonId, defaultReference: defaultReference, fillSlot: fillSlot,
     nextSlot: nextSlot, dropOnSlot: dropOnSlot, submitSlots: submitSlots, encodeRows: encodeRows, decodeRows: decodeRows,
     encodeComps: encodeComps, decodeComps: decodeComps, samplesToJson: samplesToJson, samplesFromJson: samplesFromJson,
@@ -1171,8 +1186,10 @@
         idIn.addEventListener('change', function () { ctx.mutate(function (s) { s.comparisons = setComparisonId(s.comparisons, i, idIn.value); }); renderComps(ctx.state()); });
         var rm = el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove comparison ' + c.target + ' vs ' + c.reference, text: '×' });
         rm.addEventListener('click', function () { ctx.mutate(function (s) { s.comparisons = removeComparison(s.comparisons, i); }); });
-        compList.appendChild(el('li', { class: c.valid ? '' : 'invalid' }, [idIn,
-          el('span', { class: 'what', text: c.target + ' vs ' + c.reference + (c.valid ? '' : ' (a group is not in the table: left out)') }), rm]));
+        var crossed = c.valid ? crossedReference(c.target, c.reference, groupsOf(st.samples)) : null;
+        compList.appendChild(el('li', { class: c.valid ? (crossed ? 'crossed' : '') : 'invalid' }, [idIn,
+          el('span', { class: 'what', text: c.target + ' vs ' + c.reference + (c.valid ? '' : ' (a group is not in the table: left out)')
+            + (crossed ? ' \u2014 the reference is ' + crossed.swap[0] + ', the target ' + crossed.swap[1] + ': did you mean ' + crossed.suggest + '?' : '') }), rm]));
       });
     }
 
