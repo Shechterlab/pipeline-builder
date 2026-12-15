@@ -150,6 +150,7 @@
           { "heredoc": { "target": ["contrasts.csv"], "body": "con_lines" } }
         ] },
         { "title": "map with nf-core/rnaseq (Slurm)", "lines": [
+          { "comment": "Salmon also writes 20 inferential replicates (Gibbs samples) per sample: the analysis uses them to flag fold changes that depend on how reads were split between near-identical genes, most useful with one sample per group (lab-rnaseq config set map.salmon_gibbs_samples N to change; 0 = off)." },
           { "words": ["lab-rnaseq", "map", "--dry-run", { "flag": "--genome", "value": "genome" }, { "flag": "--account", "value": "account", "when": ["account"] }, { "flag": "--partition", "value": "partition", "when": ["partition"] }, { "flag": "--extra-params", "value": "extra_params", "when": ["extra_params"] }, { "flag": "--revision", "value": "revision", "when": ["revision"] }, { "flag": "--outdir", "value": "outdir", "when": ["outdir"] }] },
           { "words": ["lab-rnaseq", "map", { "flag": "--genome", "value": "genome" }, { "flag": "--account", "value": "account", "when": ["account"] }, { "flag": "--partition", "value": "partition", "when": ["partition"] }, { "flag": "--extra-params", "value": "extra_params", "when": ["extra_params"] }, { "flag": "--revision", "value": "revision", "when": ["revision"] }, { "flag": "--outdir", "value": "outdir", "when": ["outdir"] }], "when": ["!dry_rna_fastq"] },
           { "comment": "Wait for the mapping job to finish.", "when": ["!dry_rna_fastq"] },
